@@ -1,0 +1,25 @@
+[workspace]
+members = [".", "crates/pharmadesk-core"]
+resolver = "2"
+
+[package]
+name = "pharmadesk"
+version = "0.1.0"
+description = "PharmaDesk — Offline Pharmacy Management System"
+authors = ["Haroon Rasheed"]
+edition = "2021"
+
+[lib]
+name = "pharmadesk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pharmadesk-core = { path = "crates/pharmadesk-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tracing = "0.1"

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PharmaDesk",
+  "version": "0.1.0",
+  "identifier": "com.pharmadesk.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PharmaDesk — Pharmacy Management System",
+        "width": 1280,
+        "height": 768,
+        "minWidth": 1024,
+        "minHeight": 720,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "rpm", "appimage"],
+    "category": "Business",
+    "copyright": "Copyright (c) 2026 PharmaDesk. All rights reserved.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "publisher": "PharmaDesk",
+    "shortDescription": "Offline Pharmacy Management Desktop Application",
+    "longDescription": "PharmaDesk is a fully offline commercial pharmacy management desktop application featuring FEFO batch inventory, POS billing, purchasing, prescriptions, double-entry accounting, reporting, immutable audit logging, and verified SQLite backup/restore.",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "displayLanguageSelector": false
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  }
+}

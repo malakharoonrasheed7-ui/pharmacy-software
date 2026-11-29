@@ -1,0 +1,482 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { QrCode, Search, Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { useToast } from "@/components/ui/Toast";
+import { parseMoneyToMinor } from "@/lib/format";
+import { inventoryApi, IpcError, medicineApi, referenceApi, taxonomyApi } from "@/lib/ipc";
+import {
+  parseMedicineScanPayload,
+  searchOfflineMedicineTemplates,
+  type MedicineTemplateMatch,
+} from "@/lib/medicineQrParser";
+import type { Category, Medicine } from "@/types/inventory";
+
+export function QuickScanStockInDialog({
+  open,
+  medicines,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  medicines: Medicine[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const { notify } = useToast();
+
+  const [scanText, setScanText] = useState("");
+  const [nameQuery, setNameQuery] = useState("");
+  const [existingMedId, setExistingMedId] = useState<string | null>(null);
+
+  const [name, setName] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [categoryName, setCategoryName] = useState("General");
+  const [dosageForm, setDosageForm] = useState("Tablet");
+  const [strength, setStrength] = useState("");
+  const [packSize, setPackSize] = useState("10");
+  const [barcode, setBarcode] = useState("");
+  const [prescriptionType, setPrescriptionType] = useState<"OTC" | "RX" | "CONTROLLED">("OTC");
+
+  const [batchNumber, setBatchNumber] = useState("");
+  const [mfgDate, setMfgDate] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [purchasePrice, setPurchasePrice] = useState("0.00");
+  const [sellingPrice, setSellingPrice] = useState("0.00");
+  const [quantity, setQuantity] = useState("1");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refCsvMatches, setRefCsvMatches] = useState<MedicineTemplateMatch[]>([]);
+
+  useEffect(() => {
+    const q = nameQuery.trim();
+    if (!q) return;
+    let cancelled = false;
+    void referenceApi
+      .search(q)
+      .then((rows) => {
+        if (cancelled) return;
+        setRefCsvMatches(
+          rows.map((r) => ({
+            source: "REFERENCE_CSV" as const,
+            name: r.name,
+            brandName: r.brandName ?? undefined,
+            genericName: r.genericName ?? undefined,
+            categoryName: r.categoryName ?? "General",
+            dosageForm: r.dosageForm ?? "Tablet",
+            strength: r.strength ?? "",
+            packSize: r.packSize || 1,
+            barcode: r.barcode ?? undefined,
+            defaultPurchasePrice: (r.defaultPurchasePriceMinor / 100).toFixed(2),
+            defaultSellingPrice: (r.defaultSellingPriceMinor / 100).toFixed(2),
+            prescriptionType:
+              r.prescriptionType === "RX" || r.prescriptionType === "CONTROLLED"
+                ? r.prescriptionType
+                : "OTC",
+          }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRefCsvMatches([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nameQuery]);
+
+  const nameMatches = useMemo(() => {
+    const localAndBuiltIn = searchOfflineMedicineTemplates(nameQuery, medicines);
+    if (!nameQuery.trim()) return [];
+    const local = localAndBuiltIn.filter((m) => m.source === "LOCAL_CATALOG");
+    const seen = new Set(local.map((m) => m.name.toLowerCase()));
+    const csvFiltered = refCsvMatches.filter((m) => !seen.has(m.name.toLowerCase()));
+    csvFiltered.forEach((m) => seen.add(m.name.toLowerCase()));
+    const builtIn = localAndBuiltIn.filter(
+      (m) => m.source === "OFFLINE_REFERENCE" && !seen.has(m.name.toLowerCase())
+    );
+    return [...local, ...csvFiltered, ...builtIn];
+  }, [medicines, nameQuery, refCsvMatches]);
+
+  const applyTemplate = (tpl: MedicineTemplateMatch) => {
+    setExistingMedId(tpl.existingMedicineId ?? null);
+    setName(tpl.name);
+    setBrandName(tpl.brandName ?? tpl.name);
+    setCategoryName(tpl.categoryName);
+    setDosageForm(tpl.dosageForm);
+    setStrength(tpl.strength);
+    setPackSize(String(tpl.packSize));
+    if (tpl.barcode) setBarcode(tpl.barcode);
+    setPurchasePrice(tpl.defaultPurchasePrice);
+    setSellingPrice(tpl.defaultSellingPrice);
+    setPrescriptionType(tpl.prescriptionType);
+    setNameQuery("");
+    notify({
+      tone: "info",
+      title: `Auto-filled ${tpl.name}`,
+      message:
+        tpl.source === "LOCAL_CATALOG"
+          ? "Loaded from your shop catalog"
+          : tpl.source === "REFERENCE_CSV"
+            ? "Loaded from uploaded Reference CSV"
+            : "Loaded from offline medicine reference",
+    });
+  };
+
+  const handleScanApply = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const parsed = parseMedicineScanPayload(scanText);
+    if (!parsed.raw) return;
+
+    if (parsed.barcode) {
+      setBarcode(parsed.barcode);
+      const localMatch = searchOfflineMedicineTemplates(parsed.barcode, medicines).find(
+        (m) => m.source === "LOCAL_CATALOG"
+      );
+      if (localMatch) {
+        applyTemplate(localMatch);
+      } else {
+        let csvMatchApplied = false;
+        try {
+          const csvRows = await referenceApi.search(parsed.barcode);
+          const first = csvRows[0];
+          if (first) {
+            applyTemplate({
+              source: "REFERENCE_CSV",
+              name: first.name,
+              brandName: first.brandName ?? undefined,
+              genericName: first.genericName ?? undefined,
+              categoryName: first.categoryName ?? "General",
+              dosageForm: first.dosageForm ?? "Tablet",
+              strength: first.strength ?? "",
+              packSize: first.packSize || 1,
+              barcode: first.barcode ?? parsed.barcode,
+              defaultPurchasePrice: (first.defaultPurchasePriceMinor / 100).toFixed(2),
+              defaultSellingPrice: (first.defaultSellingPriceMinor / 100).toFixed(2),
+              prescriptionType:
+                first.prescriptionType === "RX" || first.prescriptionType === "CONTROLLED"
+                  ? first.prescriptionType
+                  : "OTC",
+            });
+            csvMatchApplied = true;
+          }
+        } catch {
+          // ignore
+        }
+        if (!csvMatchApplied) {
+          const builtIn = searchOfflineMedicineTemplates(parsed.barcode, medicines)[0];
+          if (builtIn) applyTemplate(builtIn);
+        }
+      }
+    }
+    if (parsed.name) setName(parsed.name);
+    if (parsed.brandName) setBrandName(parsed.brandName);
+    if (parsed.categoryName) setCategoryName(parsed.categoryName);
+    if (parsed.dosageForm) setDosageForm(parsed.dosageForm);
+    if (parsed.strength) setStrength(parsed.strength);
+    if (parsed.packSize) setPackSize(String(parsed.packSize));
+    if (parsed.batchNumber) setBatchNumber(parsed.batchNumber);
+    if (parsed.expiryDate) setExpiryDate(parsed.expiryDate);
+    if (parsed.manufacturingDate) setMfgDate(parsed.manufacturingDate);
+    if (parsed.purchasePrice) setPurchasePrice(parsed.purchasePrice);
+    if (parsed.sellingPrice) setSellingPrice(parsed.sellingPrice);
+    if (parsed.quantity) setQuantity(String(parsed.quantity));
+
+    notify({
+      tone: "success",
+      title: `Scanned (${parsed.format})`,
+      message: "Fields auto-filled from scan payload. Review and click Save Stock.",
+    });
+  };
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (name.trim().length < 2) {
+      setError("Medicine name is required.");
+      return;
+    }
+    if (!batchNumber.trim() || !expiryDate) {
+      setError("Batch number and expiry date are required.");
+      return;
+    }
+    const qty = Number.parseInt(quantity, 10);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setError("Quantity must be greater than 0.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const costMinor = parseMoneyToMinor(purchasePrice);
+      const sellMinor = parseMoneyToMinor(sellingPrice);
+      if (costMinor === null || sellMinor === null) {
+        setError("Enter valid numeric purchase and selling prices.");
+        setSaving(false);
+        return;
+      }
+      let medicineId = existingMedId;
+
+      if (!medicineId) {
+        // Resolve or create category offline
+        let categoryId: string | undefined;
+        const catTrim = categoryName.trim();
+        if (catTrim) {
+          const cats: Category[] = await taxonomyApi.listCategories();
+          const found = cats.find((c) => c.name.toLowerCase() === catTrim.toLowerCase());
+          if (found) {
+            categoryId = found.id;
+          } else {
+            const createdCat = await taxonomyApi.upsertCategory({
+              name: catTrim,
+              isActive: true,
+            });
+            categoryId = createdCat.id;
+          }
+        }
+
+        const createdMed = await medicineApi.upsert({
+          name: name.trim(),
+          brandName: brandName.trim() || undefined,
+          categoryId,
+          dosageForm: dosageForm.trim() || undefined,
+          strength: strength.trim() || undefined,
+          packSize: Number.parseInt(packSize, 10) || 1,
+          barcode: barcode.trim() || undefined,
+          defaultPurchasePriceMinor: costMinor,
+          defaultSellingPriceMinor: sellMinor,
+          reorderLevel: 10,
+          prescriptionType,
+          isActive: true,
+        });
+        medicineId = createdMed.id;
+      }
+
+      await inventoryApi.createBatch({
+        medicineId,
+        batchNumber: batchNumber.trim(),
+        manufacturingDate: mfgDate || undefined,
+        expiryDate,
+        purchaseCostMinor: costMinor,
+        sellingPriceMinor: sellMinor,
+        initialQuantity: qty,
+        notes: "Added via Quick QR / Auto-Fill Stock-In",
+      });
+
+      notify({
+        tone: "success",
+        title: "Stock Saved",
+        message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${qty}) added to inventory.`,
+      });
+      setScanText("");
+      setBatchNumber("");
+      setExpiryDate("");
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof IpcError ? err.message : "Failed to save scanned stock.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Scan QR / 1-Click Auto-Fill Stock-In"
+      subtitle="Scan medicine pack QR/GS1/barcode or search medicine name for 1-click auto-fill."
+      widthClass="max-w-2xl"
+    >
+      <div className="space-y-3">
+        {/* 1. QR / GS1 / Barcode Scan Input */}
+        <form onSubmit={handleScanApply} className="rounded border border-border bg-surface-muted p-2.5">
+          <div className="mb-1 flex items-center justify-between text-xs font-semibold text-ink">
+            <span className="flex items-center gap-1.5">
+              <QrCode className="h-3.5 w-3.5 text-accent" />
+              1. Scan Back-Side QR / GS1 DataMatrix / Barcode
+            </span>
+            <Badge tone="neutral">Supports GS1, JSON, Key=Val, EAN</Badge>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={scanText}
+              onChange={(e) => setScanText(e.target.value)}
+              placeholder="Scan QR/barcode here & press Enter (e.g. (01)08901001001(17)270630(10)B102)"
+              className="h-8 flex-1 rounded border border-border bg-white px-2.5 font-mono text-xs text-ink"
+              autoFocus
+            />
+            <Button type="submit" size="sm" variant="secondary">
+              Parse Scan
+            </Button>
+          </div>
+        </form>
+
+        {/* 2. 1-Click Medicine Name Auto-Fill Search */}
+        <div className="rounded border border-border bg-white p-2.5">
+          <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <Search className="h-3.5 w-3.5 text-accent" />
+            2. Or Search Medicine Name (1-Click Auto-Fill)
+          </div>
+          <input
+            type="text"
+            value={nameQuery}
+            onChange={(e) => setNameQuery(e.target.value)}
+            placeholder="Type medicine or generic name (e.g. Panadol, Augmentin, Risek)..."
+            className="h-8 w-full rounded border border-border px-2.5 text-xs text-ink"
+          />
+          {nameMatches.length > 0 && (
+            <div className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+              {nameMatches.map((m) => (
+                <button
+                  key={`${m.source}-${m.name}`}
+                  type="button"
+                  onClick={() => applyTemplate(m)}
+                  className="flex w-full items-center justify-between rounded border border-border bg-surface-muted px-2.5 py-1.5 text-left text-xs hover:border-accent hover:bg-white"
+                >
+                  <div>
+                    <div className="font-semibold text-ink">
+                      {m.name} {m.strength ? `· ${m.strength}` : ""}
+                    </div>
+                    <div className="text-[11px] text-ink-muted">
+                      {m.genericName ?? "—"} · {m.categoryName} · {m.dosageForm}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      tone={
+                        m.source === "LOCAL_CATALOG"
+                          ? "green"
+                          : m.source === "REFERENCE_CSV"
+                            ? "amber"
+                            : "blue"
+                      }
+                    >
+                      {m.source === "LOCAL_CATALOG"
+                        ? "In Shop"
+                        : m.source === "REFERENCE_CSV"
+                          ? "Reference CSV"
+                          : "Offline Ref"}
+                    </Badge>
+                    <span className="inline-flex items-center gap-1 font-medium text-accent">
+                      <Sparkles className="h-3 w-3" />
+                      Auto-Fill
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 3. Auto-Filled Medicine + Batch Form */}
+        <form onSubmit={handleSave} className="space-y-2.5 border-t border-border pt-2">
+          {error && (
+            <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <Input
+              label="Medicine Name *"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setExistingMedId(null);
+              }}
+              required
+            />
+            <Input
+              label="Category"
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+            />
+            <Input
+              label="Barcode / GTIN"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+            />
+            <Input
+              label="Dosage Form"
+              value={dosageForm}
+              onChange={(e) => setDosageForm(e.target.value)}
+            />
+            <Input
+              label="Strength"
+              value={strength}
+              onChange={(e) => setStrength(e.target.value)}
+            />
+            <Select
+              label="Rx Type"
+              value={prescriptionType}
+              onChange={(e) =>
+                setPrescriptionType(e.target.value as "OTC" | "RX" | "CONTROLLED")
+              }
+              options={[
+                { value: "OTC", label: "OTC" },
+                { value: "RX", label: "RX" },
+                { value: "CONTROLLED", label: "Controlled" },
+              ]}
+            />
+            <Input
+              label="Batch / Lot # *"
+              value={batchNumber}
+              onChange={(e) => setBatchNumber(e.target.value)}
+              required
+            />
+            <Input
+              label="Expiry Date *"
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+              required
+            />
+            <Input
+              label="Quantity *"
+              type="number"
+              min={1}
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              required
+            />
+            <Input
+              label="Purchase Price *"
+              type="number"
+              step="0.01"
+              value={purchasePrice}
+              onChange={(e) => setPurchasePrice(e.target.value)}
+              required
+            />
+            <Input
+              label="Selling Price *"
+              type="number"
+              step="0.01"
+              value={sellingPrice}
+              onChange={(e) => setSellingPrice(e.target.value)}
+              required
+            />
+            <Input
+              label="Pack Size"
+              type="number"
+              min={1}
+              value={packSize}
+              onChange={(e) => setPackSize(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-border pt-2">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving Stock..." : "Save Scanned Stock"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Dialog>
+  );
+}
