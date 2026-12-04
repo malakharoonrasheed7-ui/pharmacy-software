@@ -241,42 +241,41 @@ export function QuickScanStockInDialog({
       const sellMinor = Math.round(rawSellMinor / parsedPackSize);
       let medicineId = existingMedId;
 
-      if (!medicineId) {
-        // Resolve or create category offline
-        let categoryId: string | undefined;
-        const catTrim = categoryName.trim();
-        if (catTrim) {
-          const cats: Category[] = await taxonomyApi.listCategories();
-          const found = cats.find((c) => c.name.toLowerCase() === catTrim.toLowerCase());
-          if (found) {
-            categoryId = found.id;
-          } else {
-            const createdCat = await taxonomyApi.upsertCategory({
-              name: catTrim,
-              isActive: true,
-            });
-            categoryId = createdCat.id;
-          }
+      // Resolve or create category offline
+      let categoryId: string | undefined;
+      const catTrim = categoryName.trim();
+      if (catTrim) {
+        const cats: Category[] = await taxonomyApi.listCategories();
+        const found = cats.find((c) => c.name.toLowerCase() === catTrim.toLowerCase());
+        if (found) {
+          categoryId = found.id;
+        } else {
+          const createdCat = await taxonomyApi.upsertCategory({
+            name: catTrim,
+            isActive: true,
+          });
+          categoryId = createdCat.id;
         }
-
-        const createdMed = await medicineApi.upsert({
-          name: name.trim(),
-          brandName: brandName.trim() || undefined,
-          categoryId,
-          dosageForm: dosageForm.trim() || undefined,
-          strength: strength.trim() || undefined,
-          packSize: parsedPackSize,
-          stripsPerBox: parsedStrips,
-          tabletsPerStrip: parsedTabsPerStrip,
-          barcode: barcode.trim() || undefined,
-          defaultPurchasePriceMinor: costMinor,
-          defaultSellingPriceMinor: sellMinor,
-          reorderLevel: 10,
-          prescriptionType,
-          isActive: true,
-        });
-        medicineId = createdMed.id;
       }
+
+      const savedMed = await medicineApi.upsert({
+        id: medicineId ?? undefined,
+        name: name.trim(),
+        brandName: brandName.trim() || undefined,
+        categoryId,
+        dosageForm: dosageForm.trim() || undefined,
+        strength: strength.trim() || undefined,
+        packSize: parsedPackSize,
+        stripsPerBox: parsedStrips,
+        tabletsPerStrip: parsedTabsPerStrip,
+        barcode: barcode.trim() || undefined,
+        defaultPurchasePriceMinor: costMinor,
+        defaultSellingPriceMinor: sellMinor,
+        reorderLevel: 10,
+        prescriptionType,
+        isActive: true,
+      });
+      medicineId = savedMed.id;
 
       await inventoryApi.createBatch({
         medicineId,

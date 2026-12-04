@@ -88,7 +88,6 @@ export function InventoryPage({
   const [bCost, setBCost] = useState("0.00");
   const [bSell, setBSell] = useState("0.00");
   const [bQty, setBQty] = useState("1");
-  const [bEntryUnit, setBEntryUnit] = useState<"UNIT" | "STRIP" | "BOX">("UNIT");
   const [bNotes, setBNotes] = useState("");
   const [bErr, setBErr] = useState<string | null>(null);
 
@@ -223,11 +222,9 @@ export function InventoryPage({
     }
     const selectedMed = medicines.find((m) => m.id === bMedId);
     const medPack = Math.max(1, selectedMed?.packSize ?? 1);
-    const medStrip = Math.max(1, selectedMed?.tabletsPerStrip ?? medPack);
-    const mult = bEntryUnit === "BOX" ? medPack : bEntryUnit === "STRIP" ? medStrip : 1;
-    const effectiveQty = qty * mult;
-    const costMinor = Math.round(rawCostMinor / mult);
-    const sellMinor = Math.round(rawSellMinor / mult);
+    const effectiveQty = qty * medPack;
+    const costMinor = Math.round(rawCostMinor / medPack);
+    const sellMinor = Math.round(rawSellMinor / medPack);
     try {
       await inventoryApi.createBatch({
         medicineId: bMedId,
@@ -1044,13 +1041,13 @@ export function InventoryPage({
               required
             />
             <Input
-              label={`${bEntryUnit === "BOX" ? "Box " : bEntryUnit === "STRIP" ? "Strip " : ""}Purchase Cost (${currencySymbol}) *`}
+              label={`Box / Pack Purchase Cost (${currencySymbol}) *`}
               value={bCost}
               onChange={(e) => setBCost(e.target.value)}
               required
             />
             <Input
-              label={`${bEntryUnit === "BOX" ? "Box " : bEntryUnit === "STRIP" ? "Strip " : ""}Selling Price (${currencySymbol}) *`}
+              label={`Box / Pack Selling Price (${currencySymbol}) *`}
               value={bSell}
               onChange={(e) => setBSell(e.target.value)}
               required
@@ -1060,32 +1057,14 @@ export function InventoryPage({
           {(() => {
             const med = medicines.find((m) => m.id === bMedId);
             const medPack = Math.max(1, med?.packSize ?? 1);
-            const medStrip = Math.max(1, med?.tabletsPerStrip ?? medPack);
             if (medPack <= 1) return null;
-            const mult = bEntryUnit === "BOX" ? medPack : bEntryUnit === "STRIP" ? medStrip : 1;
             const q = Math.max(0, Number.parseInt(bQty, 10) || 0);
             const sell = Number.parseFloat(bSell) || 0;
             return (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-medium text-ink">Buying By:</span>
-                  {(["UNIT", "STRIP", "BOX"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setBEntryUnit(mode)}
-                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
-                        bEntryUnit === mode
-                          ? "border-accent bg-accent text-white"
-                          : "border-border bg-surface text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      {mode === "UNIT" ? "Unit (1)" : mode === "STRIP" ? `Strip (${medStrip})` : `Box (${medPack})`}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono text-[11px] text-ink-muted">
-                  {q} × {mult} = {q * mult} units ({(sell / mult).toFixed(2)}/unit)
+              <div className="flex items-center justify-between gap-2 rounded border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+                <span>Total stock to add (sell by Box, Strip, or Tablet/Capsule at POS):</span>
+                <span className="shrink-0 font-mono text-[11px] font-medium text-ink">
+                  {q} × {medPack} = {q * medPack} ({(sell / medPack).toFixed(2)}/unit)
                 </span>
               </div>
             );
