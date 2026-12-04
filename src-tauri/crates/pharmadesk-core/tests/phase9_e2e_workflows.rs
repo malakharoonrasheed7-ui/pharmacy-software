@@ -18,8 +18,8 @@ use pharmadesk_core::commands::pos::{
     CheckoutPaymentInput, CheckoutSaleInput,
 };
 use pharmadesk_core::commands::reference_catalog::{
-    clear_reference_catalog, get_reference_catalog_stats, import_reference_csv,
-    search_reference_medicines,
+    auto_import_bundled_reference_csv_if_empty, clear_reference_catalog,
+    get_reference_catalog_stats, import_reference_csv, search_reference_medicines,
 };
 use pharmadesk_core::commands::purchasing::{
     receive_goods, ReceiveGoodsInput, ReceiveGoodsItemInput,
@@ -101,6 +101,8 @@ fn end_to_end_commercial_pharmacy_lifecycle_offline() {
             packaging: None,
             base_unit_id: None,
             pack_size: Some(10),
+            strips_per_box: None,
+            tablets_per_strip: None,
             barcode: Some("8909990001".to_string()),
             default_purchase_price_minor: 1000,
             default_selling_price_minor: 1500,
@@ -394,6 +396,8 @@ fn end_to_end_commercial_pharmacy_lifecycle_offline() {
             packaging: None,
             base_unit_id: None,
             pack_size: Some(1),
+            strips_per_box: None,
+            tablets_per_strip: None,
             barcode: None,
             default_purchase_price_minor: 100,
             default_selling_price_minor: 200,
@@ -526,4 +530,50 @@ fn reference_csv_catalog_stays_isolated_from_pos_and_shop_catalog() {
     // Clear reference catalog
     let cleared = clear_reference_catalog(&ctx).unwrap();
     assert_eq!(cleared, 2);
+
+    // Real-world Pakistani pharmacy CSV format (BOM, Company, Rs 1,011, Price_After, Pack_Size, duplicates, swapped Availability)
+    let pk_csv = "\u{FEFF}Name,Company,Price_before,Discount,Price_After,Pack_Size,Availability\n\
+                  Zestril,ICI Pakistan Limited,Rs 202,10% Off,182, 1x14's,Available\n\
+                  Zestril,ICI Pakistan Limited,Rs 202,10% Off,182, 1x14's,Available\n\
+                  Zocor,OBS,\"Rs 1,011\",10% Off,910, 1x10's,Available\n\
+                  ,,,,,,\n\
+                  Ulsanic,Highnoon,Rs 159,10% Off,143,Available, 1 x 10's\n";
+
+    let pk_summary = import_reference_csv(&ctx, pk_csv, false).unwrap();
+    assert_eq!(pk_summary.inserted_count, 3);
+    assert_eq!(pk_summary.skipped_count, 1); // 1 duplicate Zestril skipped (empty row filtered by CSV parser)
+
+    let zocor = search_reference_medicines(&ctx, "Zocor").unwrap();
+    assert_eq!(zocor.len(), 1);
+    assert_eq!(zocor[0].manufacturer_name.as_deref(), Some("OBS"));
+    assert_eq!(zocor[0].default_selling_price_minor, 101100);
+    assert_eq!(zocor[0].default_purchase_price_minor, 91000);
+    assert_eq!(zocor[0].pack_size, 10);
+
+    let ulsanic = search_reference_medicines(&ctx, "Ulsanic").unwrap();
+    assert_eq!(ulsanic.len(), 1);
+    assert_eq!(ulsanic[0].pack_size, 10); // extracted from swapped Availability column
+
+    // Auto-import bundled medicines.csv (Netmeds 230MB format) when reference_medicines is empty
+    clear_reference_catalog(&ctx).unwrap();
+    let bundled_csv = "disease_name,disease_url,med_name,med_url,final_price,price,prescription_required,drug_varient,drug_manufacturer,drug_manufacturer_origin,drug_content,generic_name,img_urls\n\
+                       ADHD (7),https://x,Atrest 25mg Tablet 10'S,https://y,₹335.68,MRP ₹381.46  Save 12 %,Rx required,*10 Tablet(s) in a Strip,* Mkt: Centaur Pharmaceuticals Pvt Ltd,* Country of Origin: India,\"Multi\nline description\",Generic Name  Tetrabenazine,https://img\n";
+    std::fs::write(ctx.data_dir.join("medicines.csv"), bundled_csv).unwrap();
+    let auto_res = auto_import_bundled_reference_csv_if_empty(&ctx).unwrap();
+    assert!(auto_res.is_some());
+    assert_eq!(auto_res.unwrap().inserted_count, 1);
+
+    let atrest = search_reference_medicines(&ctx, "Tetrabenazine").unwrap();
+    assert_eq!(atrest.len(), 1);
+    assert_eq!(atrest[0].name, "Atrest 25mg Tablet 10'S");
+    assert_eq!(atrest[0].category_name.as_deref(), Some("ADHD"));
+    assert_eq!(
+        atrest[0].manufacturer_name.as_deref(),
+        Some("Centaur Pharmaceuticals Pvt Ltd")
+    );
+    assert_eq!(atrest[0].generic_name.as_deref(), Some("Tetrabenazine"));
+    assert_eq!(atrest[0].default_selling_price_minor, 38146);
+    assert_eq!(atrest[0].default_purchase_price_minor, 33568);
+    assert_eq!(atrest[0].prescription_type, "RX");
+    assert_eq!(atrest[0].pack_size, 10);
 }

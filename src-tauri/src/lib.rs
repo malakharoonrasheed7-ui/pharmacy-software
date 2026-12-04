@@ -27,11 +27,16 @@ use pharmadesk_core::commands::employees::{
     list_employees, reset_employee_password, unlock_employee, upsert_employee, EmployeeDto,
     EmployeesDirectoryDto, UpsertEmployeeInput,
 };
-use pharmadesk_core::commands::hardware::{detect_hardware_devices, HardwareDetectionDto};
+use pharmadesk_core::commands::hardware::{
+    detect_hardware_devices, print_receipt_escpos, EscPosPrintResultDto, HardwareDetectionDto,
+};
+use pharmadesk_core::commands::license::{
+    activate_license_key, get_license_status, LicenseStatusDto,
+};
 use pharmadesk_core::commands::reference_catalog::{
-    clear_reference_catalog, get_reference_catalog_stats, import_reference_csv,
-    search_reference_medicines, ReferenceCatalogStatsDto, ReferenceImportSummaryDto,
-    ReferenceMedicineDto,
+    auto_import_bundled_reference_csv_if_empty, clear_reference_catalog,
+    get_reference_catalog_stats, import_reference_csv, search_reference_medicines,
+    ReferenceCatalogStatsDto, ReferenceImportSummaryDto, ReferenceMedicineDto,
 };
 use pharmadesk_core::commands::customers::{
     adjust_customer_ledger, collect_customer_payment, delete_customer, get_customer_detail,
@@ -1287,6 +1292,37 @@ fn cmd_detect_hardware_devices(
 }
 
 #[tauri::command]
+fn cmd_print_receipt_escpos(
+    state: tauri::State<'_, AppContext>,
+    sale_id: String,
+    printer_name: Option<String>,
+    open_drawer: Option<bool>,
+) -> Result<EscPosPrintResultDto, ApiError> {
+    print_receipt_escpos(
+        &state,
+        &sale_id,
+        printer_name.as_deref(),
+        open_drawer.unwrap_or(false),
+    )
+    .map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_get_license_status(
+    state: tauri::State<'_, AppContext>,
+) -> Result<LicenseStatusDto, ApiError> {
+    get_license_status(&state).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_activate_license_key(
+    state: tauri::State<'_, AppContext>,
+    license_key: String,
+) -> Result<LicenseStatusDto, ApiError> {
+    activate_license_key(&state, &license_key).map_err(map_err)
+}
+
+#[tauri::command]
 fn cmd_get_reference_catalog_stats(
     state: tauri::State<'_, AppContext>,
 ) -> Result<ReferenceCatalogStatsDto, ApiError> {
@@ -1329,6 +1365,11 @@ pub fn run() {
             let ctx = AppContext::open(data_dir)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             app.manage(ctx);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let state = handle.state::<AppContext>();
+                let _ = auto_import_bundled_reference_csv_if_empty(&state);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1485,6 +1526,9 @@ pub fn run() {
             cmd_reset_employee_password,
             cmd_unlock_employee,
             cmd_detect_hardware_devices,
+            cmd_print_receipt_escpos,
+            cmd_get_license_status,
+            cmd_activate_license_key,
             cmd_get_reference_catalog_stats,
             cmd_import_reference_csv,
             cmd_search_reference_medicines,

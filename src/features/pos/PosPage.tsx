@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
-import { formatMoneyMinor, minorToInputString, parseMoneyToMinor } from "@/lib/format";
+import { formatMoneyMinor, formatPackBreakdown, minorToInputString, parseMoneyToMinor } from "@/lib/format";
 import { IpcError, posApi, prescriptionsApi } from "@/lib/ipc";
 import type { PharmacyProfile, SessionUser } from "@/types/core";
 import type {
@@ -49,6 +49,8 @@ interface CartLine {
   availableQty: number;
   unitPriceMinor: number;
   taxRateBps: number;
+  packSize: number;
+  tabletsPerStrip: number;
   quantity: number;
   discountMinor: number;
   prescriptionItemId?: string;
@@ -94,6 +96,12 @@ export function PosPage({
   const globalScanBufferRef = useRef("");
   const globalScanLastTimeRef = useRef(0);
   const [selectedBatches, setSelectedBatches] = useState<Record<string, string>>({});
+  const [unitPickerTarget, setUnitPickerTarget] = useState<{
+    med: PosSearchMedicine;
+    batch: PosBatchOption;
+  } | null>(null);
+  const [pickerMode, setPickerMode] = useState<"UNIT" | "STRIP" | "BOX">("STRIP");
+  const [pickerQty, setPickerQty] = useState("1");
 
   const [customers, setCustomers] = useState<PosCustomer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState("cust-walk-in");
@@ -169,15 +177,16 @@ export function PosPage({
     };
   }, [fetchPosContext]);
 
-  const addBatchToCart = useCallback(
-    (med: PosSearchMedicine, batch: PosBatchOption) => {
+  const commitBatchUnitsToCart = useCallback(
+    (med: PosSearchMedicine, batch: PosBatchOption, unitsToAdd: number) => {
+      const qtyToAdd = Math.max(1, unitsToAdd);
       setBarcodeNotFound(null);
       setCart((prev) => {
         const existingIdx = prev.findIndex((c) => c.batchId === batch.batchId);
         if (existingIdx >= 0) {
           const existing = prev[existingIdx];
           if (!existing) return prev;
-          if (existing.quantity + 1 > batch.availableQty) {
+          if (existing.quantity + qtyToAdd > batch.availableQty) {
             notify({
               tone: "error",
               title: "Insufficient Batch Stock",
@@ -186,8 +195,16 @@ export function PosPage({
             return prev;
           }
           return prev.map((c, idx) =>
-            idx === existingIdx ? { ...c, quantity: c.quantity + 1 } : c
+            idx === existingIdx ? { ...c, quantity: c.quantity + qtyToAdd } : c
           );
+        }
+        if (qtyToAdd > batch.availableQty) {
+          notify({
+            tone: "error",
+            title: "Insufficient Batch Stock",
+            message: `Only ${batch.availableQty} available in ${batch.batchNumber}.`,
+          });
+          return prev;
         }
         return [
           ...prev,
@@ -202,13 +219,40 @@ export function PosPage({
             availableQty: batch.availableQty,
             unitPriceMinor: batch.sellingPriceMinor,
             taxRateBps: med.taxRateBps,
-            quantity: 1,
+            packSize: Math.max(1, med.packSize ?? 1),
+            tabletsPerStrip: Math.max(1, med.tabletsPerStrip ?? med.packSize ?? 1),
+            quantity: qtyToAdd,
             discountMinor: 0,
           },
         ];
       });
     },
     [notify]
+  );
+
+  const addBatchToCart = useCallback(
+    (med: PosSearchMedicine, batch: PosBatchOption) => {
+      const packSize = Math.max(1, med.packSize ?? 1);
+      const tabsPerStrip = Math.max(1, med.tabletsPerStrip ?? med.packSize ?? 1);
+      if (packSize > 1 || tabsPerStrip > 1) {
+        const canBox = batch.availableQty >= packSize;
+        const canStrip = batch.availableQty >= tabsPerStrip;
+        setPickerMode(
+          tabsPerStrip > 1 && tabsPerStrip < packSize && canStrip
+            ? "STRIP"
+            : packSize > 1 && canBox
+              ? "BOX"
+              : canStrip && tabsPerStrip > 1
+                ? "STRIP"
+                : "UNIT"
+        );
+        setPickerQty("1");
+        setUnitPickerTarget({ med, batch });
+        return;
+      }
+      commitBatchUnitsToCart(med, batch, 1);
+    },
+    [commitBatchUnitsToCart]
   );
 
   // Keyboard shortcuts (F2 Search, F4 Hold, F6 Held List, F9 Checkout)
@@ -389,6 +433,8 @@ export function PosPage({
             availableQty: fefo.availableQty,
             unitPriceMinor: fefo.sellingPriceMinor,
             taxRateBps: med.taxRateBps,
+            packSize: Math.max(1, med.packSize ?? 1),
+            tabletsPerStrip: Math.max(1, med.tabletsPerStrip ?? med.packSize ?? 1),
             quantity: Math.min(item.remainingQty, fefo.availableQty),
             discountMinor: 0,
             prescriptionItemId: item.id,
@@ -527,6 +573,8 @@ export function PosPage({
           availableQty: it.availableQty,
           unitPriceMinor: it.currentUnitPriceMinor,
           taxRateBps: it.taxRateBps,
+          packSize: 1,
+          tabletsPerStrip: 1,
           quantity: Math.min(it.requestedQty, Math.max(1, it.availableQty)),
           discountMinor: it.discountMinor,
         }))
@@ -721,7 +769,7 @@ export function PosPage({
                                     [med.medicineId]: e.target.value,
                                   }))
                                 }
-                                className="h-7 max-w-[190px] rounded border border-border bg-white px-1.5 font-mono text-2xs text-ink"
+                                className="h-8 max-w-[200px] rounded border border-border bg-white px-2 py-0 font-mono text-xs leading-normal text-ink"
                               >
                                 {med.eligibleBatches.map((b) => (
                                   <option key={b.batchId} value={b.batchId}>
@@ -733,15 +781,36 @@ export function PosPage({
                             )}
                           </td>
                           <td className="px-3 py-1.5 text-right font-mono">
-                            {chosenBatch ? chosenBatch.availableQty : 0}
+                            <div>{chosenBatch ? chosenBatch.availableQty : 0}</div>
+                            {chosenBatch && (med.packSize ?? 1) > 1 && (
+                              <div className="font-sans text-[10px] text-ink-muted">
+                                {formatPackBreakdown(
+                                  chosenBatch.availableQty,
+                                  med.packSize ?? 1,
+                                  med.tabletsPerStrip ?? med.packSize ?? 1
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-1.5 text-right font-mono">
-                            {formatMoneyMinor(
-                              chosenBatch
+                            {(() => {
+                              const unitMinor = chosenBatch
                                 ? chosenBatch.sellingPriceMinor
-                                : med.defaultSellingPriceMinor,
-                              currencySymbol
-                            )}
+                                : med.defaultSellingPriceMinor;
+                              const pack = Math.max(1, med.packSize ?? 1);
+                              return (
+                                <>
+                                  <div>
+                                    {formatMoneyMinor(unitMinor * pack, currencySymbol)}
+                                  </div>
+                                  {pack > 1 && (
+                                    <div className="font-sans text-[10px] text-ink-muted">
+                                      Box ({pack}) · {formatMoneyMinor(unitMinor, currencySymbol)}/unit
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="px-3 py-1.5 text-right">
                             <Button
@@ -896,6 +965,38 @@ export function PosPage({
                           >
                             +
                           </button>
+                          {[
+                            ...(line.tabletsPerStrip > 1 && line.tabletsPerStrip < line.packSize
+                              ? [{ label: `+Strip(${line.tabletsPerStrip})`, delta: line.tabletsPerStrip, title: `Add 1 Strip (${line.tabletsPerStrip} units)` }]
+                              : []),
+                            ...(line.packSize > 1
+                              ? [{ label: `+Box(${line.packSize})`, delta: line.packSize, title: `Add 1 Box (${line.packSize} units)` }]
+                              : []),
+                          ].map((btn) => (
+                            <button
+                              key={btn.label}
+                              type="button"
+                              onClick={() =>
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    c.key === line.key
+                                      ? {
+                                          ...c,
+                                          quantity: Math.min(
+                                            line.availableQty,
+                                            c.quantity + btn.delta
+                                          ),
+                                        }
+                                      : c
+                                  )
+                                )
+                              }
+                              className="h-6 rounded border border-border bg-surface-muted px-1.5 text-[10px] font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                              title={btn.title}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
                           <span className="ml-1 font-mono text-2xs text-ink-muted">
                             × {formatMoneyMinor(line.unitPriceMinor, currencySymbol)}
                           </span>
@@ -1015,6 +1116,7 @@ export function PosPage({
 
       <ReceiptPreviewDialog
         open={Boolean(receipt)}
+        saleId={lastCompletedSaleId}
         receipt={receipt}
         onChangeFormat={(fmt) => {
           if (!lastCompletedSaleId) return;
@@ -1098,6 +1200,146 @@ export function PosPage({
             ))
           )}
         </div>
+      </Dialog>
+
+      {/* Pack / Strip / Unit Picker Modal on Add to Cart */}
+      <Dialog
+        open={unitPickerTarget !== null}
+        title={unitPickerTarget ? `Select Quantity — ${unitPickerTarget.med.name}` : "Select Quantity"}
+        subtitle={
+          unitPickerTarget
+            ? `Batch ${unitPickerTarget.batch.batchNumber} • Available: ${formatPackBreakdown(
+                unitPickerTarget.batch.availableQty,
+                Math.max(1, unitPickerTarget.med.packSize ?? 1),
+                Math.max(1, unitPickerTarget.med.tabletsPerStrip ?? unitPickerTarget.med.packSize ?? 1)
+              )}`
+            : undefined
+        }
+        onClose={() => setUnitPickerTarget(null)}
+      >
+        {unitPickerTarget && (() => {
+          const { med, batch } = unitPickerTarget;
+          const packSize = Math.max(1, med.packSize ?? 1);
+          const tabsPerStrip = Math.max(1, med.tabletsPerStrip ?? med.packSize ?? 1);
+          const qtyNum = Math.max(1, Number.parseInt(pickerQty, 10) || 1);
+          const mult = pickerMode === "BOX" ? packSize : pickerMode === "STRIP" ? tabsPerStrip : 1;
+          const totalUnits = qtyNum * mult;
+          const totalMinor = totalUnits * batch.sellingPriceMinor;
+          const exceedsStock = totalUnits > batch.availableQty;
+          const formLower = (med.dosageForm ?? "").toLowerCase();
+          const itemWord = formLower.includes("cap")
+            ? "Capsule"
+            : formLower.includes("tab") || formLower === ""
+              ? "Tablet"
+              : "Piece";
+          const itemWordPlural = `${itemWord}s`;
+          const showStripOption = tabsPerStrip > 1;
+
+          return (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (exceedsStock) return;
+                commitBatchUnitsToCart(med, batch, totalUnits);
+                setUnitPickerTarget(null);
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className={`grid grid-cols-1 gap-2 ${showStripOption ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                {packSize > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode("BOX")}
+                    className={`rounded border p-2.5 text-left transition ${
+                      pickerMode === "BOX"
+                        ? "border-accent bg-accent/10 ring-1 ring-accent"
+                        : "border-border bg-white hover:border-accent/60"
+                    }`}
+                  >
+                    <div className="font-semibold text-ink">Full Box</div>
+                    <div className="text-[11px] text-ink-muted">{packSize} {itemWordPlural}</div>
+                    <div className="mt-1 font-mono font-semibold text-accent">
+                      {formatMoneyMinor(packSize * batch.sellingPriceMinor, currencySymbol)}
+                    </div>
+                  </button>
+                )}
+                {showStripOption && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode("STRIP")}
+                    className={`rounded border p-2.5 text-left transition ${
+                      pickerMode === "STRIP"
+                        ? "border-accent bg-accent/10 ring-1 ring-accent"
+                        : "border-border bg-white hover:border-accent/60"
+                    }`}
+                  >
+                    <div className="font-semibold text-ink">1 Strip</div>
+                    <div className="text-[11px] text-ink-muted">{tabsPerStrip} {itemWordPlural}</div>
+                    <div className="mt-1 font-mono font-semibold text-accent">
+                      {formatMoneyMinor(tabsPerStrip * batch.sellingPriceMinor, currencySymbol)}
+                    </div>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPickerMode("UNIT")}
+                  className={`rounded border p-2.5 text-left transition ${
+                    pickerMode === "UNIT"
+                      ? "border-accent bg-accent/10 ring-1 ring-accent"
+                      : "border-border bg-white hover:border-accent/60"
+                  }`}
+                >
+                  <div className="font-semibold text-ink">1 {itemWord}</div>
+                  <div className="text-[11px] text-ink-muted">Single {itemWord}</div>
+                  <div className="mt-1 font-mono font-semibold text-accent">
+                    {formatMoneyMinor(batch.sellingPriceMinor, currencySymbol)}
+                  </div>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 items-end gap-3">
+                <Input
+                  label={
+                    pickerMode === "BOX"
+                      ? "How many Boxes?"
+                      : pickerMode === "STRIP"
+                        ? "How many Strips?"
+                        : `How many ${itemWordPlural}?`
+                  }
+                  type="number"
+                  min={1}
+                  value={pickerQty}
+                  onChange={(e) => setPickerQty(e.target.value)}
+                  autoFocus
+                />
+                <div className="rounded border border-border bg-surface-muted px-3 py-2 text-right">
+                  <div className="text-[11px] text-ink-muted">
+                    Total: <span className="font-mono font-semibold text-ink">{totalUnits}</span>{" "}
+                    {totalUnits === 1 ? itemWord : itemWordPlural}
+                  </div>
+                  <div className="font-mono text-sm font-bold text-ink">
+                    {formatMoneyMinor(totalMinor, currencySymbol)}
+                  </div>
+                </div>
+              </div>
+
+              {exceedsStock && (
+                <div className="rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                  Only {batch.availableQty} {batch.availableQty === 1 ? itemWord : itemWordPlural} available in stock (you selected {totalUnits}).
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-border pt-2">
+                <Button type="button" variant="secondary" size="sm" onClick={() => setUnitPickerTarget(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={exceedsStock}>
+                  Add to Cart
+                </Button>
+              </div>
+            </form>
+          );
+        })()}
       </Dialog>
 
       {/* Quick Customer Modal */}

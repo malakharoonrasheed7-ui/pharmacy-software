@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, Printer, RefreshCw, Save, ScanBarcode } from "lucide-react";
+import { KeyRound, Plus, Printer, RefreshCw, Save, ScanBarcode } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -7,9 +7,9 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
-import { hardwareApi, IpcError, settingsApi } from "@/lib/ipc";
+import { hardwareApi, IpcError, licenseApi, settingsApi } from "@/lib/ipc";
 import type { SessionUser } from "@/types/core";
-import type { HardwareDetection } from "@/types/hardware";
+import type { HardwareDetection, LicenseStatus } from "@/types/hardware";
 import type { FullSettings } from "@/types/phase7";
 
 type SettingsCat =
@@ -19,7 +19,8 @@ type SettingsCat =
   | "inventory"
   | "pos"
   | "printer"
-  | "security";
+  | "security"
+  | "license";
 
 export function SettingsPage({
   session,
@@ -85,6 +86,46 @@ export function SettingsPage({
   const [prBatch, setPrBatch] = useState(true);
   const [hardware, setHardware] = useState<HardwareDetection | null>(null);
   const [detectingHw, setDetectingHw] = useState(false);
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
+  const [licenseInput, setLicenseInput] = useState("");
+  const [activatingLicense, setActivatingLicense] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void licenseApi
+      .getStatus()
+      .then((s) => {
+        if (active) setLicenseStatus(s);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleActivateLicense = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!licenseInput.trim()) return;
+    setActivatingLicense(true);
+    try {
+      const updated = await licenseApi.activate(licenseInput.trim());
+      setLicenseStatus(updated);
+      setLicenseInput("");
+      notify({
+        tone: "success",
+        title: "Commercial License Activated",
+        message: `Licensed to ${updated.pharmacyName ?? updated.licensedTo ?? "Pharmacy"}.`,
+      });
+    } catch (err) {
+      notify({
+        tone: "error",
+        title: "Activation Failed",
+        message: err instanceof IpcError ? err.message : "Invalid license key.",
+      });
+    } finally {
+      setActivatingLicense(false);
+    }
+  };
 
   const handleDetectHardware = async () => {
     setDetectingHw(true);
@@ -368,6 +409,7 @@ export function SettingsPage({
                 ["pos", "POS & Billing Rules"],
                 ["printer", "Printer & Receipt"],
                 ["security", "Security & Backup Config"],
+                ["license", "License & Activation"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -717,6 +759,59 @@ export function SettingsPage({
                 </Button>
               )}
             </form>
+          )}
+
+          {cat === "license" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted p-3">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <KeyRound className="h-4 w-4 text-accent" />
+                    Offline Commercial License
+                  </div>
+                  <div className="mt-1 text-2xs text-ink-muted">
+                    {licenseStatus?.status === "LICENSED"
+                      ? `Licensed to ${licenseStatus.pharmacyName ?? "Pharmacy"} (${licenseStatus.licensedTo ?? "Owner"}) · Max ${licenseStatus.maxBranches} branch(es)`
+                      : `Offline Trial Mode${licenseStatus?.daysRemaining !== null && licenseStatus?.daysRemaining !== undefined ? ` (${licenseStatus.daysRemaining} day(s) remaining)` : ""} — POS remains non-blocking.`}
+                  </div>
+                </div>
+                <Badge
+                  tone={
+                    licenseStatus?.status === "LICENSED"
+                      ? "green"
+                      : licenseStatus?.status === "EXPIRED"
+                        ? "red"
+                        : "amber"
+                  }
+                >
+                  {licenseStatus?.status ?? "TRIAL"}
+                </Badge>
+              </div>
+
+              {licenseStatus?.keyPreview && (
+                <div className="rounded border border-border bg-white px-3 py-2 font-mono text-2xs text-ink-secondary">
+                  Active Key: {licenseStatus.keyPreview}
+                  {licenseStatus.expiresAt ? ` · Expires ${licenseStatus.expiresAt.slice(0, 10)}` : " · Perpetual"}
+                </div>
+              )}
+
+              <form onSubmit={handleActivateLicense} className="space-y-2.5">
+                <Input
+                  label="Enter Signed Offline License Key (PD1....)"
+                  value={licenseInput}
+                  onChange={(e) => setLicenseInput(e.target.value)}
+                  placeholder="PD1.<payload>.<signature>"
+                  disabled={!canPharm}
+                  required
+                />
+                {canPharm && (
+                  <Button type="submit" size="sm" disabled={activatingLicense}>
+                    <KeyRound className="h-3.5 w-3.5" />
+                    {activatingLicense ? "Activating..." : "Activate Offline License"}
+                  </Button>
+                )}
+              </form>
+            </div>
           )}
         </Card>
       </div>

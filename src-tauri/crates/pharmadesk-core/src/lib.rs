@@ -74,7 +74,7 @@ mod tests {
 
         // Idempotent migration re-run
         ctx.db.run_migrations().unwrap();
-        assert_eq!(ctx.db.schema_version().unwrap(), 8);
+        assert_eq!(ctx.db.schema_version().unwrap(), 9);
         assert!(ctx.db.integrity_check().unwrap().0);
 
         let conn = ctx.db.lock_conn().unwrap();
@@ -177,7 +177,7 @@ mod tests {
         let boot = get_bootstrap_state(&ctx).unwrap();
         assert!(boot.needs_setup);
         assert!(boot.health.integrity_ok);
-        assert_eq!(boot.health.schema_version, 8);
+        assert_eq!(boot.health.schema_version, 9);
 
         // Unauthorized before setup/login
         assert!(matches!(

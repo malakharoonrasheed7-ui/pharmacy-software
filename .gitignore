@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+medicines.csv
 *.db
 *.db-wal
 *.db-shm

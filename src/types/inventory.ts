@@ -78,6 +78,8 @@ export interface Medicine {
   unitName: string | null;
   unitAbbr: string | null;
   packSize: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   barcode: string | null;
   defaultPurchasePriceMinor: number;
   defaultSellingPriceMinor: number;
@@ -118,6 +120,8 @@ export interface UpsertMedicineInput {
   packaging?: string;
   baseUnitId?: string;
   packSize?: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   barcode?: string;
   defaultPurchasePriceMinor: number;
   defaultSellingPriceMinor: number;
@@ -140,6 +144,8 @@ export interface CsvMedicineRow {
   packaging: string | null;
   unitName: string | null;
   packSize: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   barcode: string | null;
   defaultPurchasePriceMinor: number;
   defaultSellingPriceMinor: number;

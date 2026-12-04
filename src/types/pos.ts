@@ -24,6 +24,9 @@ export interface PosSearchMedicine {
   barcode: string | null;
   taxRateBps: number;
   prescriptionType: string;
+  packSize?: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   defaultSellingPriceMinor: number;
   totalAvailableQty: number;
   eligibleBatches: PosBatchOption[];

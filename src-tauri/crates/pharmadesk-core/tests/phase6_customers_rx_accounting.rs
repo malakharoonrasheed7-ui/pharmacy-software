@@ -113,6 +113,8 @@ fn seed_med_and_batch(ctx: &AppContext, name: &str, sku: &str, qty: i64) -> (Str
             packaging: None,
             base_unit_id: None,
             pack_size: Some(10),
+            strips_per_box: None,
+            tablets_per_strip: None,
             barcode: None,
             default_purchase_price_minor: 15000,
             default_selling_price_minor: 20000,

@@ -73,3 +73,35 @@ export function formatClockTime(date: Date, timeZone = "Asia/Karachi"): string {
     hour12: true,
   }).format(date);
 }
+
+/**
+ * Formats base unit stock into Box · Strip · Unit breakdown when packSize > 1.
+ */
+export function formatPackBreakdown(
+  totalUnits: number,
+  packSize = 1,
+  tabletsPerStrip = 1
+): string {
+  const safeUnits = Math.max(0, Math.floor(totalUnits));
+  const safePack = Math.max(1, Math.floor(packSize));
+  const safeStrip = Math.max(1, Math.floor(tabletsPerStrip));
+  if (safePack <= 1 && safeStrip <= 1) return `${safeUnits}`;
+  if (safeUnits === 0) return "0";
+
+  const parts: string[] = [];
+  let rem = safeUnits;
+  if (safePack > 1) {
+    const boxes = Math.floor(rem / safePack);
+    if (boxes > 0) parts.push(`${boxes} Box`);
+    rem = rem % safePack;
+  }
+  if (safeStrip > 1 && safeStrip < safePack) {
+    const strips = Math.floor(rem / safeStrip);
+    if (strips > 0) parts.push(`${strips} Strip`);
+    rem = rem % safeStrip;
+  }
+  if (rem > 0) {
+    parts.push(`${rem} Unit`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : `${safeUnits}`;
+}

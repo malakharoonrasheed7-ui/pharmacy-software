@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Download, Eye, Pencil, Plus, Power, Upload } from "lucide-react";
+import { Download, Eye, Pencil, Plus, Power, Search, Sparkles, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -10,8 +10,12 @@ import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
-import { formatMoneyMinor, minorToInputString, parseMoneyToMinor } from "@/lib/format";
-import { inventoryApi, IpcError, medicineApi, taxonomyApi } from "@/lib/ipc";
+import { formatMoneyMinor, formatPackBreakdown, minorToInputString, parseMoneyToMinor } from "@/lib/format";
+import { inventoryApi, IpcError, medicineApi, referenceApi, taxonomyApi } from "@/lib/ipc";
+import {
+  searchOfflineMedicineTemplates,
+  type MedicineTemplateMatch,
+} from "@/lib/medicineQrParser";
 import type { PharmacyProfile, SessionUser } from "@/types/core";
 import type {
   Batch,
@@ -79,7 +83,10 @@ export function MedicinesPage({
   const [fStrength, setFStrength] = useState("");
   const [fPackaging, setFPackaging] = useState("");
   const [fUnitId, setFUnitId] = useState("");
+  const [fStripsPerBox, setFStripsPerBox] = useState("1");
+  const [fTabletsPerStrip, setFTabletsPerStrip] = useState("1");
   const [fPackSize, setFPackSize] = useState("1");
+  const [fPricePerBox, setFPricePerBox] = useState(false);
   const [fBarcode, setFBarcode] = useState("");
   const [fPurchasePrice, setFPurchasePrice] = useState("0.00");
   const [fSellingPrice, setFSellingPrice] = useState("0.00");
@@ -90,6 +97,82 @@ export function MedicinesPage({
   const [fDescription, setFDescription] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [refSearch, setRefSearch] = useState("");
+  const [refCsvRows, setRefCsvRows] = useState<MedicineTemplateMatch[]>([]);
+
+  useEffect(() => {
+    const q = refSearch.trim();
+    if (!q || !formOpen || editingMed) return;
+    let cancelled = false;
+    void referenceApi
+      .search(q)
+      .then((rows) => {
+        if (cancelled) return;
+        setRefCsvRows(
+          rows.map((r) => ({
+            source: "REFERENCE_CSV" as const,
+            name: r.name,
+            brandName: r.brandName ?? undefined,
+            genericName: r.genericName ?? undefined,
+            categoryName: r.categoryName ?? "General",
+            dosageForm: r.dosageForm ?? "Tablet",
+            strength: r.strength ?? "",
+            packSize: r.packSize || 1,
+            stripsPerBox: r.stripsPerBox || 1,
+            tabletsPerStrip: r.tabletsPerStrip || r.packSize || 1,
+            barcode: r.barcode ?? undefined,
+            defaultPurchasePrice: (r.defaultPurchasePriceMinor / 100).toFixed(2),
+            defaultSellingPrice: (r.defaultSellingPriceMinor / 100).toFixed(2),
+            prescriptionType:
+              r.prescriptionType === "RX" || r.prescriptionType === "CONTROLLED"
+                ? r.prescriptionType
+                : "OTC",
+          }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRefCsvRows([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editingMed, formOpen, refSearch]);
+
+  const refMatches = useMemo(() => {
+    const q = refSearch.trim();
+    if (!q) return [];
+    const builtIn = searchOfflineMedicineTemplates(q, []).filter(
+      (m) => m.source === "OFFLINE_REFERENCE"
+    );
+    const seen = new Set(refCsvRows.map((m) => m.name.toLowerCase()));
+    return [...refCsvRows, ...builtIn.filter((b) => !seen.has(b.name.toLowerCase()))];
+  }, [refCsvRows, refSearch]);
+
+  const applyRefTemplate = (tpl: MedicineTemplateMatch) => {
+    setFName(tpl.name);
+    setFBrand(tpl.brandName ?? tpl.name);
+    setFDosageForm(tpl.dosageForm);
+    setFStrength(tpl.strength);
+    const strips = Math.max(1, tpl.stripsPerBox ?? 1);
+    const tablets = Math.max(1, tpl.tabletsPerStrip ?? (tpl.packSize || 1));
+    setFStripsPerBox(String(strips));
+    setFTabletsPerStrip(String(tablets));
+    setFPackSize(String(strips * tablets));
+    if (tpl.barcode) setFBarcode(tpl.barcode);
+    setFPurchasePrice(tpl.defaultPurchasePrice);
+    setFSellingPrice(tpl.defaultSellingPrice);
+    setFRxType(tpl.prescriptionType);
+    const matchedCat = categories.find(
+      (c) => c.name.toLowerCase() === tpl.categoryName.toLowerCase()
+    );
+    if (matchedCat) setFCategoryId(matchedCat.id);
+    setRefSearch("");
+    notify({
+      tone: "info",
+      title: `Auto-filled ${tpl.name}`,
+      message: tpl.source === "REFERENCE_CSV" ? "Loaded from Reference CSV" : "Loaded from offline reference",
+    });
+  };
 
   const fetchCatalogSnapshot = useCallback(
     () =>
@@ -173,7 +256,10 @@ export function MedicinesPage({
     setFStrength("");
     setFPackaging("");
     setFUnitId("");
+    setFStripsPerBox("1");
+    setFTabletsPerStrip("1");
     setFPackSize("1");
+    setFPricePerBox(false);
     setFBarcode("");
     setFPurchasePrice("0.00");
     setFSellingPrice("0.00");
@@ -197,7 +283,12 @@ export function MedicinesPage({
     setFStrength(m.strength ?? "");
     setFPackaging(m.packaging ?? "");
     setFUnitId(m.baseUnitId ?? "");
+    const strips = Math.max(1, m.stripsPerBox ?? 1);
+    const tablets = Math.max(1, m.tabletsPerStrip ?? (m.packSize || 1));
+    setFStripsPerBox(String(strips));
+    setFTabletsPerStrip(String(tablets));
     setFPackSize(String(m.packSize));
+    setFPricePerBox(false);
     setFBarcode(m.barcode ?? "");
     setFPurchasePrice(minorToInputString(m.defaultPurchasePriceMinor));
     setFSellingPrice(minorToInputString(m.defaultSellingPriceMinor));
@@ -225,15 +316,19 @@ export function MedicinesPage({
     e.preventDefault();
     setFormError(null);
 
-    const purchaseMinor = parseMoneyToMinor(fPurchasePrice);
-    const sellingMinor = parseMoneyToMinor(fSellingPrice);
-    const packSize = Number.parseInt(fPackSize, 10);
+    const rawPurchaseMinor = parseMoneyToMinor(fPurchasePrice);
+    const rawSellingMinor = parseMoneyToMinor(fSellingPrice);
+    const stripsPerBox = Math.max(1, Number.parseInt(fStripsPerBox, 10) || 1);
+    const tabletsPerStrip = Math.max(1, Number.parseInt(fTabletsPerStrip, 10) || 1);
+    const packSize = stripsPerBox * tabletsPerStrip;
     const reorderLevel = Number.parseInt(fReorderLevel, 10);
 
-    if (purchaseMinor === null || sellingMinor === null) {
+    if (rawPurchaseMinor === null || rawSellingMinor === null) {
       setFormError("Prices must be valid non-negative decimals (e.g. 125.50).");
       return;
     }
+    const purchaseMinor = fPricePerBox && packSize > 1 ? Math.round(rawPurchaseMinor / packSize) : rawPurchaseMinor;
+    const sellingMinor = fPricePerBox && packSize > 1 ? Math.round(rawSellingMinor / packSize) : rawSellingMinor;
     if (!Number.isFinite(packSize) || packSize <= 0) {
       setFormError("Pack size must be a positive integer.");
       return;
@@ -257,6 +352,8 @@ export function MedicinesPage({
         packaging: fPackaging || undefined,
         baseUnitId: fUnitId || undefined,
         packSize,
+        stripsPerBox,
+        tabletsPerStrip,
         barcode: fBarcode || undefined,
         defaultPurchasePriceMinor: purchaseMinor,
         defaultSellingPriceMinor: sellingMinor,
@@ -385,11 +482,18 @@ export function MedicinesPage({
       render: (m) => {
         const low = m.sellableStock <= m.reorderLevel;
         return (
-          <div className="inline-flex items-center gap-1.5">
-            <span className={cn("font-mono font-medium", low && "text-amber-700")}>
-              {m.sellableStock}
-            </span>
-            {low && <Badge tone="amber">Low</Badge>}
+          <div className="inline-flex flex-col items-end">
+            <div className="inline-flex items-center gap-1.5">
+              <span className={cn("font-mono font-medium", low && "text-amber-700")}>
+                {m.sellableStock}
+              </span>
+              {low && <Badge tone="amber">Low</Badge>}
+            </div>
+            {m.packSize > 1 && (
+              <span className="text-[10px] text-ink-muted">
+                {formatPackBreakdown(m.sellableStock, m.packSize, m.tabletsPerStrip)}
+              </span>
+            )}
           </div>
         );
       },
@@ -623,6 +727,42 @@ export function MedicinesPage({
             </div>
           )}
 
+          {!editingMed && (
+            <div className="rounded border border-border bg-surface-muted p-2.5">
+              <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <Search className="h-3.5 w-3.5 text-accent" />
+                Search Reference CSV (1-Click Auto-Fill)
+              </div>
+              <input
+                type="text"
+                value={refSearch}
+                onChange={(e) => setRefSearch(e.target.value)}
+                placeholder="Type medicine or generic name to auto-fill from medicines.csv..."
+                className="h-8 w-full rounded border border-border bg-white px-2.5 text-xs text-ink"
+              />
+              {refMatches.length > 0 && (
+                <div className="mt-1.5 max-h-32 space-y-1 overflow-y-auto">
+                  {refMatches.map((m) => (
+                    <button
+                      key={`${m.source}-${m.name}-${m.defaultSellingPrice}`}
+                      type="button"
+                      onClick={() => applyRefTemplate(m)}
+                      className="flex w-full items-center justify-between rounded border border-border bg-white px-2.5 py-1 text-left text-xs hover:border-accent"
+                    >
+                      <span className="truncate font-medium text-ink">
+                        {m.name} {m.genericName ? `(${m.genericName})` : ""} · {m.defaultSellingPrice}
+                      </span>
+                      <span className="ml-2 inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-accent">
+                        <Sparkles className="h-3 w-3" />
+                        Auto-Fill
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <Input
               label="Medicine Name *"
@@ -715,15 +855,53 @@ export function MedicinesPage({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <Input
-              label={`Purchase (${pharmacy?.currencyCode ?? "PKR"})`}
+              label="Strips / Box"
+              type="number"
+              min={1}
+              value={fStripsPerBox}
+              onChange={(e) => {
+                const v = e.target.value;
+                setFStripsPerBox(v);
+                const s = Math.max(1, Number.parseInt(v, 10) || 1);
+                const t = Math.max(1, Number.parseInt(fTabletsPerStrip, 10) || 1);
+                setFPackSize(String(s * t));
+              }}
+              required
+            />
+            <Input
+              label="Tablets / Strip"
+              type="number"
+              min={1}
+              value={fTabletsPerStrip}
+              onChange={(e) => {
+                const v = e.target.value;
+                setFTabletsPerStrip(v);
+                const s = Math.max(1, Number.parseInt(fStripsPerBox, 10) || 1);
+                const t = Math.max(1, Number.parseInt(v, 10) || 1);
+                setFPackSize(String(s * t));
+              }}
+              required
+            />
+            <Input
+              label="Total Units / Box (Pack Size)"
+              type="number"
+              min={1}
+              value={fPackSize}
+              readOnly
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <Input
+              label={`${fPricePerBox ? "Box " : ""}Purchase (${pharmacy?.currencyCode ?? "PKR"})`}
               value={fPurchasePrice}
               onChange={(e) => setFPurchasePrice(e.target.value)}
               required
             />
             <Input
-              label={`Selling (${pharmacy?.currencyCode ?? "PKR"})`}
+              label={`${fPricePerBox ? "Box " : ""}Selling (${pharmacy?.currencyCode ?? "PKR"})`}
               value={fSellingPrice}
               onChange={(e) => setFSellingPrice(e.target.value)}
               required
@@ -735,15 +913,7 @@ export function MedicinesPage({
               options={taxRates.map((t) => ({ value: t.id, label: t.name }))}
             />
             <Input
-              label="Pack Size"
-              type="number"
-              min={1}
-              value={fPackSize}
-              onChange={(e) => setFPackSize(e.target.value)}
-              required
-            />
-            <Input
-              label="Reorder Level"
+              label="Reorder Level (Units)"
               type="number"
               min={0}
               value={fReorderLevel}
@@ -751,6 +921,31 @@ export function MedicinesPage({
               required
             />
           </div>
+
+          {(Number.parseInt(fPackSize, 10) || 1) > 1 && (
+            <label className="flex items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs">
+              <span className="flex items-center gap-2 font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={fPricePerBox}
+                  onChange={(e) => setFPricePerBox(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-border"
+                />
+                Prices entered above are per Box (auto-divide by {fPackSize} units)
+              </span>
+              <span className="text-[11px] text-ink-muted">
+                {(() => {
+                  const s = Math.max(1, Number.parseInt(fStripsPerBox, 10) || 1);
+                  const t = Math.max(1, Number.parseInt(fTabletsPerStrip, 10) || 1);
+                  const p = s * t;
+                  const sell = Number.parseFloat(fSellingPrice) || 0;
+                  const unitSell = fPricePerBox ? sell / p : sell;
+                  const stripSell = unitSell * t;
+                  return `1 Strip (${t}) = ${stripSell.toFixed(2)} · 1 Unit = ${unitSell.toFixed(2)}`;
+                })()}
+              </span>
+            </label>
+          )}
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <Select

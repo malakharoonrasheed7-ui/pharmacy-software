@@ -11,6 +11,8 @@ export interface ParsedMedicineScan {
   dosageForm?: string;
   strength?: string;
   packSize?: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   batchNumber?: string;
   expiryDate?: string; // YYYY-MM-DD
   manufacturingDate?: string; // YYYY-MM-DD
@@ -29,6 +31,8 @@ export interface MedicineTemplateMatch {
   dosageForm: string;
   strength: string;
   packSize: number;
+  stripsPerBox?: number;
+  tabletsPerStrip?: number;
   barcode?: string;
   defaultPurchasePrice: string;
   defaultSellingPrice: string;
@@ -524,6 +528,8 @@ export function searchOfflineMedicineTemplates(
       dosageForm: m.dosageForm ?? "Tablet",
       strength: m.strength ?? "",
       packSize: m.packSize || 1,
+      stripsPerBox: m.stripsPerBox || 1,
+      tabletsPerStrip: m.tabletsPerStrip || m.packSize || 1,
       barcode: m.barcode ?? undefined,
       defaultPurchasePrice: (m.defaultPurchasePriceMinor / 100).toFixed(2),
       defaultSellingPrice: (m.defaultSellingPriceMinor / 100).toFixed(2),

@@ -88,6 +88,7 @@ export function InventoryPage({
   const [bCost, setBCost] = useState("0.00");
   const [bSell, setBSell] = useState("0.00");
   const [bQty, setBQty] = useState("1");
+  const [bEntryUnit, setBEntryUnit] = useState<"UNIT" | "STRIP" | "BOX">("UNIT");
   const [bNotes, setBNotes] = useState("");
   const [bErr, setBErr] = useState<string | null>(null);
 
@@ -185,7 +186,16 @@ export function InventoryPage({
 
   const handleOpenAddBatch = () => {
     const firstMed = medicines[0];
-    setBMedId(firstMed?.id ?? "");
+    if (!firstMed) {
+      setQuickScanOpen(true);
+      notify({
+        tone: "info",
+        title: "Add First Medicine & Opening Batch",
+        message: "Search Reference CSV, scan QR, or enter medicine details manually below.",
+      });
+      return;
+    }
+    setBMedId(firstMed.id);
     setBNumber("");
     setBMfgDate("");
     setBExpDate("");
@@ -200,10 +210,10 @@ export function InventoryPage({
   const handleCreateBatch = async (e: FormEvent) => {
     e.preventDefault();
     setBErr(null);
-    const costMinor = parseMoneyToMinor(bCost);
-    const sellMinor = parseMoneyToMinor(bSell);
+    const rawCostMinor = parseMoneyToMinor(bCost);
+    const rawSellMinor = parseMoneyToMinor(bSell);
     const qty = Number.parseInt(bQty, 10);
-    if (costMinor === null || sellMinor === null) {
+    if (rawCostMinor === null || rawSellMinor === null) {
       setBErr("Enter valid decimal prices.");
       return;
     }
@@ -211,6 +221,13 @@ export function InventoryPage({
       setBErr("Initial quantity must be greater than zero.");
       return;
     }
+    const selectedMed = medicines.find((m) => m.id === bMedId);
+    const medPack = Math.max(1, selectedMed?.packSize ?? 1);
+    const medStrip = Math.max(1, selectedMed?.tabletsPerStrip ?? medPack);
+    const mult = bEntryUnit === "BOX" ? medPack : bEntryUnit === "STRIP" ? medStrip : 1;
+    const effectiveQty = qty * mult;
+    const costMinor = Math.round(rawCostMinor / mult);
+    const sellMinor = Math.round(rawSellMinor / mult);
     try {
       await inventoryApi.createBatch({
         medicineId: bMedId,
@@ -219,7 +236,7 @@ export function InventoryPage({
         expiryDate: bExpDate,
         purchaseCostMinor: costMinor,
         sellingPriceMinor: sellMinor,
-        initialQuantity: qty,
+        initialQuantity: effectiveQty,
         notes: bNotes || undefined,
       });
       notify({ tone: "success", title: "Batch Created", message: `Batch ${bNumber} added.` });
@@ -490,7 +507,7 @@ export function InventoryPage({
               <QrCode className="h-3.5 w-3.5" />
               Scan QR / Quick Stock-In
             </Button>
-            <Button size="sm" onClick={handleOpenAddBatch} disabled={medicines.length === 0}>
+            <Button size="sm" onClick={handleOpenAddBatch}>
               <Plus className="h-3.5 w-3.5" />
               Add Opening Batch
             </Button>
@@ -1027,18 +1044,52 @@ export function InventoryPage({
               required
             />
             <Input
-              label={`Purchase Cost (${currencySymbol}) *`}
+              label={`${bEntryUnit === "BOX" ? "Box " : bEntryUnit === "STRIP" ? "Strip " : ""}Purchase Cost (${currencySymbol}) *`}
               value={bCost}
               onChange={(e) => setBCost(e.target.value)}
               required
             />
             <Input
-              label={`Selling Price (${currencySymbol}) *`}
+              label={`${bEntryUnit === "BOX" ? "Box " : bEntryUnit === "STRIP" ? "Strip " : ""}Selling Price (${currencySymbol}) *`}
               value={bSell}
               onChange={(e) => setBSell(e.target.value)}
               required
             />
           </div>
+
+          {(() => {
+            const med = medicines.find((m) => m.id === bMedId);
+            const medPack = Math.max(1, med?.packSize ?? 1);
+            const medStrip = Math.max(1, med?.tabletsPerStrip ?? medPack);
+            if (medPack <= 1) return null;
+            const mult = bEntryUnit === "BOX" ? medPack : bEntryUnit === "STRIP" ? medStrip : 1;
+            const q = Math.max(0, Number.parseInt(bQty, 10) || 0);
+            const sell = Number.parseFloat(bSell) || 0;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium text-ink">Buying By:</span>
+                  {(["UNIT", "STRIP", "BOX"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setBEntryUnit(mode)}
+                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                        bEntryUnit === mode
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-surface text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {mode === "UNIT" ? "Unit (1)" : mode === "STRIP" ? `Strip (${medStrip})` : `Box (${medPack})`}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  {q} × {mult} = {q * mult} units ({(sell / mult).toFixed(2)}/unit)
+                </span>
+              </div>
+            );
+          })()}
 
           <Input
             label="Notes / Reason"

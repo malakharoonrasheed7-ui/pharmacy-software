@@ -7,6 +7,7 @@ pub mod dashboard;
 pub mod employees;
 pub mod hardware;
 pub mod inventory;
+pub mod license;
 pub mod medicines;
 pub mod pos;
 pub mod prescriptions;

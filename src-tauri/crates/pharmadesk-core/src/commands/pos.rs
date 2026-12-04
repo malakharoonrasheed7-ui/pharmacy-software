@@ -39,6 +39,9 @@ pub struct PosSearchMedicineDto {
     pub barcode: Option<String>,
     pub tax_rate_bps: i64,
     pub prescription_type: String,
+    pub pack_size: i64,
+    pub strips_per_box: i64,
+    pub tablets_per_strip: i64,
     pub default_selling_price_minor: i64,
     pub total_available_qty: i64,
     pub eligible_batches: Vec<PosBatchOptionDto>,
@@ -401,7 +404,8 @@ pub fn search_pos_medicines(
     let mut stmt = conn.prepare(
         "SELECT m.id, m.sku, m.name, m.brand_name, g.name, mfr.name,
                 m.strength, m.dosage_form, m.barcode, COALESCE(tr.rate_bps, 0),
-                m.prescription_type, m.default_selling_price_minor
+                m.prescription_type, m.default_selling_price_minor, m.pack_size,
+                m.strips_per_box, m.tablets_per_strip
          FROM medicines m
          LEFT JOIN generic_medicines g ON g.id = m.generic_id
          LEFT JOIN manufacturers mfr ON mfr.id = m.manufacturer_id
@@ -447,6 +451,9 @@ pub fn search_pos_medicines(
                 r.get::<_, i64>(9)?,
                 r.get::<_, String>(10)?,
                 r.get::<_, i64>(11)?,
+                r.get::<_, i64>(12)?,
+                r.get::<_, i64>(13)?,
+                r.get::<_, i64>(14)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -474,6 +481,9 @@ pub fn search_pos_medicines(
         tax_rate_bps,
         prescription_type,
         default_selling_price_minor,
+        pack_size,
+        strips_per_box,
+        tablets_per_strip,
     ) in med_rows
     {
         let raw_batches = batch_stmt
@@ -533,6 +543,9 @@ pub fn search_pos_medicines(
             barcode,
             tax_rate_bps,
             prescription_type,
+            pack_size,
+            strips_per_box,
+            tablets_per_strip,
             default_selling_price_minor,
             total_available_qty,
             eligible_batches,

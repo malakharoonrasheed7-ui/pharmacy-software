@@ -12,7 +12,11 @@ import type {
   EmployeesDirectory,
   UpsertEmployeeInput,
 } from "@/types/employees";
-import type { HardwareDetection } from "@/types/hardware";
+import type {
+  EscPosPrintResult,
+  HardwareDetection,
+  LicenseStatus,
+} from "@/types/hardware";
 import type {
   ReferenceCatalogStats,
   ReferenceImportSummary,
@@ -807,6 +811,18 @@ export const employeesApi = {
 
 export const hardwareApi = {
   detect: () => callIpc<HardwareDetection>("cmd_detect_hardware_devices"),
+  printEscPos: (saleId: string, printerName?: string, openDrawer?: boolean) =>
+    callIpc<EscPosPrintResult>("cmd_print_receipt_escpos", {
+      saleId,
+      printerName,
+      openDrawer,
+    }),
+};
+
+export const licenseApi = {
+  getStatus: () => callIpc<LicenseStatus>("cmd_get_license_status"),
+  activate: (licenseKey: string) =>
+    callIpc<LicenseStatus>("cmd_activate_license_key", { licenseKey }),
 };
 
 export const referenceApi = {

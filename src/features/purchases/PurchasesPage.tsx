@@ -545,7 +545,28 @@ export function PurchasesPage({
 
         <div className="flex items-center gap-1.5">
           {tab === "orders" && canCreatePo && (
-            <Button size="sm" onClick={openCreatePo} disabled={suppliers.length === 0 || medicines.length === 0}>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (suppliers.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "Supplier Required",
+                    message: "Please add at least one supplier in the Suppliers tab first.",
+                  });
+                  return;
+                }
+                if (medicines.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "Medicine Required",
+                    message: "Please add at least one medicine in Medicines or Inventory → Quick Stock-In first.",
+                  });
+                  return;
+                }
+                openCreatePo();
+              }}
+            >
               <Plus className="h-3.5 w-3.5" />
               New Purchase Order
             </Button>
@@ -554,23 +575,64 @@ export function PurchasesPage({
             <Button
               size="sm"
               onClick={() => {
+                if (suppliers.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "Supplier Required",
+                    message: "Please add at least one supplier in the Suppliers tab first.",
+                  });
+                  return;
+                }
+                if (medicines.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "Medicine Required",
+                    message: "Please add at least one medicine in Medicines or Inventory → Quick Stock-In first.",
+                  });
+                  return;
+                }
                 setGrnInitialPo(null);
                 setGrnOpen(true);
               }}
-              disabled={suppliers.length === 0 || medicines.length === 0}
             >
               <PackageCheck className="h-3.5 w-3.5" />
               Receive Goods (GRN)
             </Button>
           )}
           {tab === "payments" && canPay && (
-            <Button size="sm" onClick={() => openPaymentModal()} disabled={suppliers.length === 0}>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (suppliers.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "Supplier Required",
+                    message: "Please add at least one supplier in the Suppliers tab first.",
+                  });
+                  return;
+                }
+                openPaymentModal();
+              }}
+            >
               <Plus className="h-3.5 w-3.5" />
               Record Payment
             </Button>
           )}
           {tab === "returns" && canReturn && (
-            <Button size="sm" onClick={openReturnModal} disabled={receipts.length === 0}>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (receipts.length === 0) {
+                  notify({
+                    tone: "error",
+                    title: "No Receipts Found",
+                    message: "Record a Goods Receipt (GRN) before creating a Purchase Return.",
+                  });
+                  return;
+                }
+                openReturnModal();
+              }}
+            >
               <Plus className="h-3.5 w-3.5" />
               New Purchase Return
             </Button>

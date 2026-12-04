@@ -37,6 +37,8 @@ export function QuickScanStockInDialog({
   const [categoryName, setCategoryName] = useState("General");
   const [dosageForm, setDosageForm] = useState("Tablet");
   const [strength, setStrength] = useState("");
+  const [stripsPerBox, setStripsPerBox] = useState("1");
+  const [tabletsPerStrip, setTabletsPerStrip] = useState("10");
   const [packSize, setPackSize] = useState("10");
   const [barcode, setBarcode] = useState("");
   const [prescriptionType, setPrescriptionType] = useState<"OTC" | "RX" | "CONTROLLED">("OTC");
@@ -69,6 +71,8 @@ export function QuickScanStockInDialog({
             dosageForm: r.dosageForm ?? "Tablet",
             strength: r.strength ?? "",
             packSize: r.packSize || 1,
+            stripsPerBox: r.stripsPerBox || 1,
+            tabletsPerStrip: r.tabletsPerStrip || r.packSize || 1,
             barcode: r.barcode ?? undefined,
             defaultPurchasePrice: (r.defaultPurchasePriceMinor / 100).toFixed(2),
             defaultSellingPrice: (r.defaultSellingPriceMinor / 100).toFixed(2),
@@ -107,7 +111,11 @@ export function QuickScanStockInDialog({
     setCategoryName(tpl.categoryName);
     setDosageForm(tpl.dosageForm);
     setStrength(tpl.strength);
-    setPackSize(String(tpl.packSize));
+    const s = Math.max(1, tpl.stripsPerBox ?? 1);
+    const t = Math.max(1, tpl.tabletsPerStrip ?? (tpl.packSize || 1));
+    setStripsPerBox(String(s));
+    setTabletsPerStrip(String(t));
+    setPackSize(String(s * t));
     if (tpl.barcode) setBarcode(tpl.barcode);
     setPurchasePrice(tpl.defaultPurchasePrice);
     setSellingPrice(tpl.defaultSellingPrice);
@@ -152,6 +160,8 @@ export function QuickScanStockInDialog({
               dosageForm: first.dosageForm ?? "Tablet",
               strength: first.strength ?? "",
               packSize: first.packSize || 1,
+              stripsPerBox: first.stripsPerBox || 1,
+              tabletsPerStrip: first.tabletsPerStrip || first.packSize || 1,
               barcode: first.barcode ?? parsed.barcode,
               defaultPurchasePrice: (first.defaultPurchasePriceMinor / 100).toFixed(2),
               defaultSellingPrice: (first.defaultSellingPriceMinor / 100).toFixed(2),
@@ -176,7 +186,13 @@ export function QuickScanStockInDialog({
     if (parsed.categoryName) setCategoryName(parsed.categoryName);
     if (parsed.dosageForm) setDosageForm(parsed.dosageForm);
     if (parsed.strength) setStrength(parsed.strength);
-    if (parsed.packSize) setPackSize(String(parsed.packSize));
+    if (parsed.packSize) {
+      const s = Math.max(1, parsed.stripsPerBox ?? 1);
+      const t = Math.max(1, parsed.tabletsPerStrip ?? parsed.packSize);
+      setStripsPerBox(String(s));
+      setTabletsPerStrip(String(t));
+      setPackSize(String(s * t));
+    }
     if (parsed.batchNumber) setBatchNumber(parsed.batchNumber);
     if (parsed.expiryDate) setExpiryDate(parsed.expiryDate);
     if (parsed.manufacturingDate) setMfgDate(parsed.manufacturingDate);
@@ -210,13 +226,19 @@ export function QuickScanStockInDialog({
 
     setSaving(true);
     try {
-      const costMinor = parseMoneyToMinor(purchasePrice);
-      const sellMinor = parseMoneyToMinor(sellingPrice);
-      if (costMinor === null || sellMinor === null) {
+      const parsedStrips = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
+      const parsedTabsPerStrip = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
+      const parsedPackSize = parsedStrips * parsedTabsPerStrip;
+      const rawCostMinor = parseMoneyToMinor(purchasePrice);
+      const rawSellMinor = parseMoneyToMinor(sellingPrice);
+      if (rawCostMinor === null || rawSellMinor === null) {
         setError("Enter valid numeric purchase and selling prices.");
         setSaving(false);
         return;
       }
+      const effectiveQty = qty * parsedPackSize;
+      const costMinor = Math.round(rawCostMinor / parsedPackSize);
+      const sellMinor = Math.round(rawSellMinor / parsedPackSize);
       let medicineId = existingMedId;
 
       if (!medicineId) {
@@ -243,7 +265,9 @@ export function QuickScanStockInDialog({
           categoryId,
           dosageForm: dosageForm.trim() || undefined,
           strength: strength.trim() || undefined,
-          packSize: Number.parseInt(packSize, 10) || 1,
+          packSize: parsedPackSize,
+          stripsPerBox: parsedStrips,
+          tabletsPerStrip: parsedTabsPerStrip,
           barcode: barcode.trim() || undefined,
           defaultPurchasePriceMinor: costMinor,
           defaultSellingPriceMinor: sellMinor,
@@ -261,14 +285,17 @@ export function QuickScanStockInDialog({
         expiryDate,
         purchaseCostMinor: costMinor,
         sellingPriceMinor: sellMinor,
-        initialQuantity: qty,
-        notes: "Added via Quick QR / Auto-Fill Stock-In",
+        initialQuantity: effectiveQty,
+        notes:
+          parsedPackSize > 1
+            ? `Added via Quick Stock-In (${qty} Box × ${parsedPackSize} = ${effectiveQty} units)`
+            : "Added via Quick QR / Auto-Fill Stock-In",
       });
 
       notify({
         tone: "success",
         title: "Stock Saved",
-        message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${qty}) added to inventory.`,
+        message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${effectiveQty}) added to inventory.`,
       });
       setScanText("");
       setBatchNumber("");
@@ -421,12 +448,32 @@ export function QuickScanStockInDialog({
                 { value: "CONTROLLED", label: "Controlled" },
               ]}
             />
-            <Input
-              label="Batch / Lot # *"
-              value={batchNumber}
-              onChange={(e) => setBatchNumber(e.target.value)}
-              required
-            />
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-medium text-ink-secondary">
+                  Batch / Lot # *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+                    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+                    setBatchNumber(`LOT-${stamp}-${rand}`);
+                  }}
+                  className="text-[11px] font-medium text-accent hover:underline"
+                >
+                  Auto-Generate
+                </button>
+              </div>
+              <input
+                type="text"
+                value={batchNumber}
+                onChange={(e) => setBatchNumber(e.target.value)}
+                placeholder="e.g. B24091 or click Auto-Generate"
+                className="h-8 w-full rounded border border-border bg-white px-2.5 text-xs text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                required
+              />
+            </div>
             <Input
               label="Expiry Date *"
               type="date"
@@ -435,7 +482,7 @@ export function QuickScanStockInDialog({
               required
             />
             <Input
-              label="Quantity *"
+              label="Quantity (Boxes / Packs) *"
               type="number"
               min={1}
               value={quantity}
@@ -443,7 +490,7 @@ export function QuickScanStockInDialog({
               required
             />
             <Input
-              label="Purchase Price *"
+              label="Box / Pack Purchase Price *"
               type="number"
               step="0.01"
               value={purchasePrice}
@@ -451,20 +498,72 @@ export function QuickScanStockInDialog({
               required
             />
             <Input
-              label="Selling Price *"
+              label="Box / Pack Selling Price *"
               type="number"
               step="0.01"
               value={sellingPrice}
               onChange={(e) => setSellingPrice(e.target.value)}
               required
             />
-            <Input
-              label="Pack Size"
-              type="number"
-              min={1}
-              value={packSize}
-              onChange={(e) => setPackSize(e.target.value)}
-            />
+            <div className="col-span-2 grid grid-cols-3 gap-2 sm:col-span-3">
+              <Input
+                label="Strips in 1 Box"
+                type="number"
+                min={1}
+                value={stripsPerBox}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setStripsPerBox(v);
+                  const s = Math.max(1, Number.parseInt(v, 10) || 1);
+                  const t = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
+                  setPackSize(String(s * t));
+                }}
+              />
+              <Input
+                label="Units in 1 Strip"
+                type="number"
+                min={1}
+                value={tabletsPerStrip}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setTabletsPerStrip(v);
+                  const s = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
+                  const t = Math.max(1, Number.parseInt(v, 10) || 1);
+                  setPackSize(String(s * t));
+                }}
+              />
+              <Input
+                label="Total Units / Box"
+                type="number"
+                min={1}
+                value={packSize}
+                readOnly
+              />
+            </div>
+          </div>
+
+          {name.trim() !== "" &&
+            (Number.parseInt(stripsPerBox, 10) || 1) <= 1 &&
+            (Number.parseInt(tabletsPerStrip, 10) || 1) <= 1 && (
+              <div className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <span className="font-semibold">Pack info not found:</span> Please enter how many{" "}
+                <span className="font-semibold">Strips in 1 Box</span> and{" "}
+                <span className="font-semibold">Units in 1 Strip</span> this medicine has above.
+              </div>
+            )}
+
+          <div className="flex items-center justify-between gap-2 rounded border border-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+            <span>Total stock to add (you can sell by Box, Strip, or Unit at POS):</span>
+            <span className="shrink-0 font-mono text-[11px] font-medium text-ink">
+              {(() => {
+                const s = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
+                const t = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
+                const mult = s * t;
+                const q = Math.max(0, Number.parseInt(quantity, 10) || 0);
+                const sell = Number.parseFloat(sellingPrice) || 0;
+                return `${q} × ${mult} = ${q * mult} units (${(sell / mult).toFixed(2)}/unit)`;
+              })()}
+            </span>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-2">

@@ -544,7 +544,7 @@ fn upgrade_from_v1_v6_to_v7_preserves_legacy_audit_rows_and_chains_new_ones() {
     }
 
     let ctx = AppContext::open(dir.path().to_path_buf()).unwrap();
-    assert_eq!(ctx.db.schema_version().unwrap(), 8);
+    assert_eq!(ctx.db.schema_version().unwrap(), 9);
     assert!(ctx.db.integrity_check().unwrap().0);
 
     initialize_pharmacy_and_admin(

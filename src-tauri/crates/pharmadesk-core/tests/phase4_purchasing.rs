@@ -186,6 +186,8 @@ fn purchase_order_partial_receiving_grn_invoices_payments_and_returns() {
             packaging: None,
             base_unit_id: Some("unit-capsule".to_string()),
             pack_size: Some(14),
+            strips_per_box: None,
+            tablets_per_strip: None,
             barcode: Some("8964007778888".to_string()),
             default_purchase_price_minor: 15_000,
             default_selling_price_minor: 20_000,

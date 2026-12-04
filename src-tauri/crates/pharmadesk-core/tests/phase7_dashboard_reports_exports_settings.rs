@@ -680,6 +680,6 @@ fn upgrade_from_v1_v5_to_v6_preserves_data_and_passes_integrity_check() {
     }
 
     let ctx = AppContext::open(dir.path().to_path_buf()).unwrap();
-    assert_eq!(ctx.db.schema_version().unwrap(), 8);
+    assert_eq!(ctx.db.schema_version().unwrap(), 9);
     assert!(ctx.db.integrity_check().unwrap().0);
 }

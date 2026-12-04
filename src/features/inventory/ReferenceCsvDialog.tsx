@@ -45,16 +45,25 @@ export function ReferenceCsvDialog({
   }, [open]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setUploading(true);
     try {
-      const text = await file.text();
-      const summary = await referenceApi.importCsv(text, replaceExisting);
+      let totalInserted = 0;
+      let totalUpdated = 0;
+      let totalSkipped = 0;
+      for (const [i, file] of files.entries()) {
+        const text = await file.text();
+        const shouldReplace = replaceExisting && i === 0;
+        const summary = await referenceApi.importCsv(text, shouldReplace);
+        totalInserted += summary.insertedCount;
+        totalUpdated += summary.updatedCount;
+        totalSkipped += summary.skippedCount;
+      }
       notify({
         tone: "success",
-        title: "Reference CSV Imported",
-        message: `${summary.insertedCount} added, ${summary.updatedCount} updated, ${summary.skippedCount} skipped.`,
+        title: files.length > 1 ? `${files.length} Reference CSVs Imported` : "Reference CSV Imported",
+        message: `${totalInserted} added, ${totalUpdated} updated, ${totalSkipped} skipped.`,
       });
       await loadStats();
     } catch (err) {
@@ -119,8 +128,8 @@ export function ReferenceCsvDialog({
         <div className="rounded border border-border bg-white p-3 space-y-2">
           <div className="font-medium text-ink">Supported CSV Columns (flexible headers)</div>
           <div className="font-mono text-[11px] text-ink-secondary">
-            name, barcode (or gtin), category, generic_name, brand_name, dosage_form, strength,
-            pack_size, purchase_price, selling_price, prescription_type
+            Name, Company (manufacturer), Price_before / selling_price, Price_After / purchase_price,
+            Pack_Size, barcode (or gtin), category, generic_name, dosage_form, strength, prescription_type
           </div>
 
           <label className="flex items-center gap-2 pt-1 text-ink">
@@ -134,10 +143,11 @@ export function ReferenceCsvDialog({
 
           <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded border border-accent bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent-hover">
             <Upload className="h-3.5 w-3.5" />
-            {uploading ? "Importing CSV..." : "Choose Reference CSV File"}
+            {uploading ? "Importing CSV..." : "Choose Reference CSV File(s)"}
             <input
               type="file"
               accept=".csv,text/csv"
+              multiple
               className="hidden"
               disabled={uploading}
               onChange={(e) => void handleFileChange(e)}

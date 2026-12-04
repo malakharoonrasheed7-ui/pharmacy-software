@@ -20,3 +20,21 @@ export interface HardwareDetection {
   hidKeyboardWedgeReady: boolean;
   checkedAt: string;
 }
+
+export interface EscPosPrintResult {
+  printed: boolean;
+  printerUsed: string;
+  bytesSent: number;
+  message: string;
+}
+
+export interface LicenseStatus {
+  status: "TRIAL" | "LICENSED" | "EXPIRED" | string;
+  licensedTo: string | null;
+  pharmacyName: string | null;
+  maxBranches: number;
+  expiresAt: string | null;
+  daysRemaining: number | null;
+  keyPreview: string | null;
+  isCommercialActive: boolean;
+}

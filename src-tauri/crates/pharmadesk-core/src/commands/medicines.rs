@@ -31,6 +31,8 @@ pub struct MedicineDto {
     pub unit_name: Option<String>,
     pub unit_abbr: Option<String>,
     pub pack_size: i64,
+    pub strips_per_box: i64,
+    pub tablets_per_strip: i64,
     pub barcode: Option<String>,
     pub default_purchase_price_minor: i64,
     pub default_selling_price_minor: i64,
@@ -75,6 +77,8 @@ pub struct UpsertMedicineInput {
     pub packaging: Option<String>,
     pub base_unit_id: Option<String>,
     pub pack_size: Option<i64>,
+    pub strips_per_box: Option<i64>,
+    pub tablets_per_strip: Option<i64>,
     pub barcode: Option<String>,
     pub default_purchase_price_minor: i64,
     pub default_selling_price_minor: i64,
@@ -99,6 +103,10 @@ pub struct CsvMedicineRow {
     pub packaging: Option<String>,
     pub unit_name: Option<String>,
     pub pack_size: i64,
+    #[serde(default)]
+    pub strips_per_box: Option<i64>,
+    #[serde(default)]
+    pub tablets_per_strip: Option<i64>,
     pub barcode: Option<String>,
     pub default_purchase_price_minor: i64,
     pub default_selling_price_minor: i64,
@@ -178,7 +186,7 @@ pub fn list_medicines(ctx: &AppContext, filter: MedicineFilter) -> CoreResult<Ve
             m.category_id, c.name,
             m.dosage_form, m.strength, m.packaging,
             m.base_unit_id, u.name, u.abbreviation,
-            m.pack_size, m.barcode,
+            m.pack_size, m.strips_per_box, m.tablets_per_strip, m.barcode,
             m.default_purchase_price_minor, m.default_selling_price_minor,
             m.tax_rate_id, tr.name, COALESCE(tr.rate_bps, 0),
             m.reorder_level, m.prescription_type, m.is_active, m.description,
@@ -253,22 +261,24 @@ pub fn list_medicines(ctx: &AppContext, filter: MedicineFilter) -> CoreResult<Ve
                     unit_name: r.get(14)?,
                     unit_abbr: r.get(15)?,
                     pack_size: r.get(16)?,
-                    barcode: r.get(17)?,
-                    default_purchase_price_minor: r.get(18)?,
-                    default_selling_price_minor: r.get(19)?,
-                    tax_rate_id: r.get(20)?,
-                    tax_rate_name: r.get(21)?,
-                    tax_rate_bps: r.get(22)?,
-                    reorder_level: r.get(23)?,
-                    prescription_type: r.get(24)?,
-                    is_active: r.get::<_, i64>(25)? == 1,
-                    description: r.get(26)?,
-                    sellable_stock: r.get(27)?,
-                    expired_stock: r.get(28)?,
-                    quarantined_stock: r.get(29)?,
-                    batch_count: r.get(30)?,
-                    created_at: r.get(31)?,
-                    updated_at: r.get(32)?,
+                    strips_per_box: r.get(17)?,
+                    tablets_per_strip: r.get(18)?,
+                    barcode: r.get(19)?,
+                    default_purchase_price_minor: r.get(20)?,
+                    default_selling_price_minor: r.get(21)?,
+                    tax_rate_id: r.get(22)?,
+                    tax_rate_name: r.get(23)?,
+                    tax_rate_bps: r.get(24)?,
+                    reorder_level: r.get(25)?,
+                    prescription_type: r.get(26)?,
+                    is_active: r.get::<_, i64>(27)? == 1,
+                    description: r.get(28)?,
+                    sellable_stock: r.get(29)?,
+                    expired_stock: r.get(30)?,
+                    quarantined_stock: r.get(31)?,
+                    batch_count: r.get(32)?,
+                    created_at: r.get(33)?,
+                    updated_at: r.get(34)?,
                 })
             },
         )?
@@ -416,7 +426,19 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
     let strength = clean_opt(input.strength.as_deref());
     let packaging = clean_opt(input.packaging.as_deref());
     let base_unit_id = clean_opt(input.base_unit_id.as_deref());
-    let pack_size = input.pack_size.unwrap_or(1);
+    let (pack_size, strips_per_box, tablets_per_strip) = match (input.strips_per_box, input.tablets_per_strip) {
+        (Some(s), Some(t)) if s > 0 && t > 0 => (s.saturating_mul(t), s, t),
+        (Some(s), None) if s > 0 => {
+            let p = input.pack_size.unwrap_or(s).max(1);
+            let t = (p / s).max(1);
+            (s.saturating_mul(t), s, t)
+        }
+        (None, Some(t)) if t > 0 => (t, 1, t),
+        _ => {
+            let p = input.pack_size.unwrap_or(1);
+            (p, 1, p.max(1))
+        }
+    };
     let barcode = clean_opt(input.barcode.as_deref());
     let tax_rate_id = clean_opt(input.tax_rate_id.as_deref());
     let prescription_type = input.prescription_type.trim().to_uppercase();
@@ -457,16 +479,18 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         packaging = ?9,
                         base_unit_id = ?10,
                         pack_size = ?11,
-                        barcode = ?12,
-                        default_purchase_price_minor = ?13,
-                        default_selling_price_minor = ?14,
-                        tax_rate_id = ?15,
-                        reorder_level = ?16,
-                        prescription_type = ?17,
-                        is_active = ?18,
-                        description = ?19,
-                        updated_at = ?20
-                     WHERE id = ?21",
+                        strips_per_box = ?12,
+                        tablets_per_strip = ?13,
+                        barcode = ?14,
+                        default_purchase_price_minor = ?15,
+                        default_selling_price_minor = ?16,
+                        tax_rate_id = ?17,
+                        reorder_level = ?18,
+                        prescription_type = ?19,
+                        is_active = ?20,
+                        description = ?21,
+                        updated_at = ?22
+                     WHERE id = ?23",
                     rusqlite::params![
                         sku,
                         name,
@@ -479,6 +503,8 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         packaging,
                         base_unit_id,
                         pack_size,
+                        strips_per_box,
+                        tablets_per_strip,
                         barcode,
                         input.default_purchase_price_minor,
                         input.default_selling_price_minor,
@@ -504,14 +530,14 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                 tx.execute(
                     "INSERT INTO medicines (
                         id, sku, name, brand_name, generic_id, manufacturer_id, category_id,
-                        dosage_form, strength, packaging, base_unit_id, pack_size, barcode,
+                        dosage_form, strength, packaging, base_unit_id, pack_size, strips_per_box, tablets_per_strip, barcode,
                         default_purchase_price_minor, default_selling_price_minor, tax_rate_id,
                         reorder_level, prescription_type, is_active, description, created_at, updated_at
                     ) VALUES (
                         ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-                        ?8, ?9, ?10, ?11, ?12, ?13,
-                        ?14, ?15, ?16,
-                        ?17, ?18, ?19, ?20, ?21, ?21
+                        ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                        ?16, ?17, ?18,
+                        ?19, ?20, ?21, ?22, ?23, ?23
                     )",
                     rusqlite::params![
                         new_id,
@@ -526,6 +552,8 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         packaging,
                         base_unit_id,
                         pack_size,
+                        strips_per_box,
+                        tablets_per_strip,
                         barcode,
                         input.default_purchase_price_minor,
                         input.default_selling_price_minor,
@@ -842,6 +870,8 @@ pub fn preview_medicine_csv(ctx: &AppContext, csv_content: &str) -> CoreResult<C
             packaging: get_col(idx("packaging")),
             unit_name: get_col(idx("unit_name")),
             pack_size,
+            strips_per_box: Some(1),
+            tablets_per_strip: Some(pack_size),
             barcode,
             default_purchase_price_minor: purchase_price_minor,
             default_selling_price_minor: selling_price_minor,
@@ -916,17 +946,19 @@ pub fn commit_medicine_csv(
 
             let new_id = Uuid::new_v4().to_string();
             let sku = format!("MED-{}", &new_id[..8].to_uppercase());
+            let strips_per_box = row.strips_per_box.unwrap_or(1).max(1);
+            let tablets_per_strip = row.tablets_per_strip.unwrap_or(row.pack_size).max(1);
             tx.execute(
                 "INSERT INTO medicines (
                     id, sku, name, brand_name, generic_id, manufacturer_id, category_id,
-                    dosage_form, strength, packaging, base_unit_id, pack_size, barcode,
+                    dosage_form, strength, packaging, base_unit_id, pack_size, strips_per_box, tablets_per_strip, barcode,
                     default_purchase_price_minor, default_selling_price_minor, tax_rate_id,
                     reorder_level, prescription_type, is_active, description, created_at, updated_at
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-                    ?8, ?9, ?10, ?11, ?12, ?13,
-                    ?14, ?15, 'tax-exempt',
-                    ?16, ?17, ?18, ?19, ?20, ?20
+                    ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                    ?16, ?17, 'tax-exempt',
+                    ?18, ?19, ?20, ?21, ?22, ?22
                  )",
                 rusqlite::params![
                     new_id,
@@ -941,6 +973,8 @@ pub fn commit_medicine_csv(
                     clean_opt(row.packaging.as_deref()),
                     base_unit_id,
                     row.pack_size,
+                    strips_per_box,
+                    tablets_per_strip,
                     barcode,
                     row.default_purchase_price_minor,
                     row.default_selling_price_minor,
