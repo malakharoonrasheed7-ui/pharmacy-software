@@ -836,3 +836,22 @@ export const referenceApi = {
     callIpc<ReferenceMedicine[]>("cmd_search_reference_medicines", { query }),
   clear: () => callIpc<number>("cmd_clear_reference_catalog"),
 };
+
+export interface DailyEmailSettings {
+  enabled: boolean;
+  recipientEmail: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUsername: string;
+  smtpPassword: string;
+  lastSentDate: string | null;
+}
+
+export const emailApi = {
+  getSettings: () => callIpc<DailyEmailSettings>("cmd_get_daily_email_settings"),
+  saveSettings: (payload: Omit<DailyEmailSettings, "lastSentDate">) =>
+    callIpc<DailyEmailSettings>("cmd_save_daily_email_settings", { payload }),
+  sendDailyReport: (targetDate?: string) =>
+    callIpc<string>("cmd_send_daily_sales_email", { targetDate }),
+  autoSendIfDue: () => callIpc<string | null>("cmd_auto_send_daily_email_if_due"),
+};

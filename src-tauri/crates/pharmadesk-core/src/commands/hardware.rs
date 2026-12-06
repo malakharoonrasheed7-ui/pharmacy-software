@@ -362,14 +362,23 @@ pub fn build_escpos_bytes(receipt: &ReceiptPayloadDto, open_drawer: bool) -> Vec
 
 #[cfg(target_os = "linux")]
 fn send_raw_escpos(printer: &str, bytes: &[u8]) -> CoreResult<String> {
-    if printer.starts_with("/dev/usb/lp") {
+    let resolved_usb = if printer.starts_with("/dev/usb/lp") {
+        Some(printer.to_string())
+    } else if let Some(start) = printer.find("(lp") {
+        let rest = &printer[start + 1..];
+        rest.find(')').map(|end| format!("/dev/usb/{}", &rest[..end]))
+    } else {
+        None
+    };
+
+    if let Some(usb_path) = resolved_usb {
         let mut f = fs::OpenOptions::new()
             .write(true)
-            .open(printer)
-            .map_err(|e| CoreError::Internal(format!("Failed to open USB printer {printer}: {e}")))?;
+            .open(&usb_path)
+            .map_err(|e| CoreError::Internal(format!("Failed to open USB printer {usb_path}: {e}")))?;
         f.write_all(bytes)
             .map_err(|e| CoreError::Internal(format!("Failed writing ESC/POS bytes: {e}")))?;
-        return Ok(printer.to_string());
+        return Ok(usb_path);
     }
 
     let mut cmd = Command::new("lp");

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
 import { formatDateTime, formatMoneyMinor, parseMoneyToMinor } from "@/lib/format";
-import { IpcError, posApi } from "@/lib/ipc";
+import { backupApi, emailApi, IpcError, posApi } from "@/lib/ipc";
 import type { CashSession } from "@/types/pos";
 
 export function CashSessionsTab({
@@ -80,6 +80,31 @@ export function CashSessionsTab({
       });
       setCloseModal(false);
       await onChanged();
+      void emailApi
+        .autoSendIfDue()
+        .then((msg) => {
+          if (msg) {
+            notify({
+              tone: "success",
+              title: "Daily Sales Email Sent",
+              message: msg,
+            });
+          }
+        })
+        .catch(() => undefined);
+      void backupApi
+        .create({
+          triggerLabel: "AUTO_REGISTER_CLOSE",
+          notes: "Automatic backup on cash register close",
+        })
+        .then(() => {
+          notify({
+            tone: "success",
+            title: "Auto-Backup Saved",
+            message: "Database backup created automatically.",
+          });
+        })
+        .catch(() => undefined);
     } catch (err) {
       setCloseErr(err instanceof IpcError ? err.message : "Failed to close session.");
     }

@@ -4,6 +4,7 @@ pub mod auth;
 pub mod backup;
 pub mod customers;
 pub mod dashboard;
+pub mod email;
 pub mod employees;
 pub mod hardware;
 pub mod inventory;

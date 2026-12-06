@@ -1124,12 +1124,6 @@ fn render_thermal_text(
             item.quantity,
             fmt_minor(item.line_total_minor, sym)
         ));
-        lines.push(format!(
-            "  Lot {} Exp {} @ {}",
-            item.batch_number,
-            item.expiry_date,
-            fmt_minor(item.unit_price_minor, sym)
-        ));
     }
     lines.push(sep.clone());
     lines.push(format!("Subtotal: {}", fmt_minor(sale.subtotal_minor, sym)));

@@ -53,5 +53,13 @@
         "language": "en-US"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/malakharoonrasheed7-ui/pharmacy-software/releases/latest/download/latest.json"
+      ],
+      "pubkey": ""
+    }
   }
 }

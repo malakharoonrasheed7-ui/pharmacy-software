@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { KeyRound, Plus, Printer, RefreshCw, Save, ScanBarcode } from "lucide-react";
+import { Download, KeyRound, Mail, Plus, Printer, RefreshCw, Save, ScanBarcode, Send } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
-import { hardwareApi, IpcError, licenseApi, settingsApi } from "@/lib/ipc";
+import { emailApi, hardwareApi, IpcError, licenseApi, settingsApi } from "@/lib/ipc";
 import type { SessionUser } from "@/types/core";
 import type { HardwareDetection, LicenseStatus } from "@/types/hardware";
 import type { FullSettings } from "@/types/phase7";
@@ -20,6 +20,8 @@ type SettingsCat =
   | "pos"
   | "printer"
   | "security"
+  | "email"
+  | "updates"
   | "license";
 
 export function SettingsPage({
@@ -89,6 +91,21 @@ export function SettingsPage({
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [licenseInput, setLicenseInput] = useState("");
   const [activatingLicense, setActivatingLicense] = useState(false);
+
+  // Daily Auto-Email state
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [emailRecipient, setEmailRecipient] = useState("");
+  const [emailHost, setEmailHost] = useState("smtp.gmail.com");
+  const [emailPort, setEmailPort] = useState("587");
+  const [emailUser, setEmailUser] = useState("");
+  const [emailPass, setEmailPass] = useState("");
+  const [emailLastSent, setEmailLastSent] = useState<string | null>(null);
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  // App Updater state
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -409,6 +426,8 @@ export function SettingsPage({
                 ["pos", "POS & Billing Rules"],
                 ["printer", "Printer & Receipt"],
                 ["security", "Security & Backup Config"],
+                ["email", "Daily Auto-Email"],
+                ["updates", "App Updates"],
                 ["license", "License & Activation"],
               ] as const
             ).map(([k, label]) => (
@@ -759,6 +778,194 @@ export function SettingsPage({
                 </Button>
               )}
             </form>
+          )}
+
+          {cat === "email" && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Daily Sales Auto-Email (SMTP)</h3>
+                  <p className="text-xs text-ink-muted">
+                    Automatically email daily sales summary (Gross, Cash, Card, Returns, Top Items) to the owner.
+                  </p>
+                </div>
+                {emailLastSent && (
+                  <Badge tone="green">Last sent: {emailLastSent}</Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      const s = await emailApi.getSettings();
+                      setEmailEnabled(s.enabled);
+                      setEmailRecipient(s.recipientEmail);
+                      setEmailHost(s.smtpHost || "smtp.gmail.com");
+                      setEmailPort(String(s.smtpPort || 587));
+                      setEmailUser(s.smtpUsername);
+                      setEmailPass(s.smtpPassword);
+                      setEmailLastSent(s.lastSentDate);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Load Saved Email Config
+                </Button>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={emailEnabled}
+                  onChange={(e) => setEmailEnabled(e.target.checked)}
+                />
+                Enable automatic daily sales email
+              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label="Owner / Recipient Email *"
+                  type="email"
+                  value={emailRecipient}
+                  onChange={(e) => setEmailRecipient(e.target.value)}
+                  placeholder="owner@pharmacy.com"
+                />
+                <Input
+                  label="SMTP Host *"
+                  value={emailHost}
+                  onChange={(e) => setEmailHost(e.target.value)}
+                  placeholder="smtp.gmail.com"
+                />
+                <Input
+                  label="SMTP Port *"
+                  type="number"
+                  value={emailPort}
+                  onChange={(e) => setEmailPort(e.target.value)}
+                  placeholder="587"
+                />
+                <Input
+                  label="Sender Email (SMTP Username) *"
+                  type="email"
+                  value={emailUser}
+                  onChange={(e) => setEmailUser(e.target.value)}
+                  placeholder="your-gmail@gmail.com"
+                />
+                <Input
+                  label="SMTP App Password *"
+                  type="password"
+                  value={emailPass}
+                  onChange={(e) => setEmailPass(e.target.value)}
+                  placeholder="16-char Gmail App Password"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingEmail}
+                  onClick={async () => {
+                    setSavingEmail(true);
+                    try {
+                      const saved = await emailApi.saveSettings({
+                        enabled: emailEnabled,
+                        recipientEmail: emailRecipient,
+                        smtpHost: emailHost,
+                        smtpPort: Number.parseInt(emailPort, 10) || 587,
+                        smtpUsername: emailUser,
+                        smtpPassword: emailPass,
+                      });
+                      setEmailLastSent(saved.lastSentDate);
+                      notify({ tone: "success", title: "Email Settings Saved", message: "Daily auto-email configuration updated." });
+                    } catch (err) {
+                      notify({
+                        tone: "error",
+                        title: "Save Failed",
+                        message: err instanceof IpcError ? err.message : "Could not save email settings.",
+                      });
+                    } finally {
+                      setSavingEmail(false);
+                    }
+                  }}
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {savingEmail ? "Saving..." : "Save Email Settings"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={sendingEmail}
+                  onClick={async () => {
+                    setSendingEmail(true);
+                    try {
+                      const msg = await emailApi.sendDailyReport();
+                      notify({ tone: "success", title: "Email Sent", message: msg });
+                    } catch (err) {
+                      notify({
+                        tone: "error",
+                        title: "Email Failed",
+                        message: err instanceof IpcError ? err.message : "Could not send daily report email.",
+                      });
+                    } finally {
+                      setSendingEmail(false);
+                    }
+                  }}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {sendingEmail ? "Sending..." : "Send Today's Report Now"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {cat === "updates" && (
+            <div className="space-y-4">
+              <div className="border-b border-border pb-2">
+                <h3 className="text-sm font-semibold text-ink">Automatic App Updates</h3>
+                <p className="text-xs text-ink-muted">
+                  Check for new PharmaDesk releases online and update in-place without reinstalling or losing any data.
+                </p>
+              </div>
+              {updateStatus && (
+                <div className="rounded border border-border bg-surface-muted px-3 py-2 text-xs text-ink">
+                  {updateStatus}
+                </div>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                disabled={checkingUpdate}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  setUpdateStatus("Checking for updates...");
+                  try {
+                    const { check } = await import("@tauri-apps/plugin-updater");
+                    const update = await check();
+                    if (!update) {
+                      setUpdateStatus("You are already on the latest version of PharmaDesk.");
+                      notify({ tone: "info", title: "Up to Date", message: "No new updates available." });
+                    } else {
+                      setUpdateStatus(`Update v${update.version} found! Downloading and installing...`);
+                      await update.downloadAndInstall();
+                      setUpdateStatus(`Update v${update.version} installed! Please restart PharmaDesk.`);
+                      notify({ tone: "success", title: "Update Installed", message: `v${update.version} ready. Restart app to apply.` });
+                    }
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : "Update check failed (requires signed release on GitHub).";
+                    setUpdateStatus(msg);
+                    notify({ tone: "error", title: "Update Check Failed", message: msg });
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                {checkingUpdate ? "Checking..." : "Check & Install Updates"}
+              </Button>
+            </div>
           )}
 
           {cat === "license" && (

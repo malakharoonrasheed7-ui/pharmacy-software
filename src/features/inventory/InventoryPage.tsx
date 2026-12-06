@@ -81,6 +81,7 @@ export function InventoryPage({
   const [addBatchOpen, setAddBatchOpen] = useState(false);
   const [quickScanOpen, setQuickScanOpen] = useState(false);
   const [refCsvOpen, setRefCsvOpen] = useState(false);
+  const [reorderOpen, setReorderOpen] = useState(false);
   const [bMedId, setBMedId] = useState("");
   const [bNumber, setBNumber] = useState("");
   const [bMfgDate, setBMfgDate] = useState("");
@@ -496,6 +497,9 @@ export function InventoryPage({
 
         {tab === "batches" && canAdjust && (
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setReorderOpen(true)}>
+              Reorder List ({medicines.filter((m) => m.isActive && m.sellableStock <= m.reorderLevel).length})
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => setRefCsvOpen(true)}>
               <Database className="h-3.5 w-3.5" />
               Reference CSV
@@ -1195,6 +1199,95 @@ export function InventoryPage({
         open={refCsvOpen}
         onClose={() => setRefCsvOpen(false)}
       />
+
+      <Dialog
+        open={reorderOpen}
+        title="Low-Stock & Reorder List"
+        subtitle="Medicines at or below reorder level — copy for WhatsApp or print for supplier"
+        onClose={() => setReorderOpen(false)}
+        widthClass="max-w-2xl"
+      >
+        {(() => {
+          const lowMeds = medicines.filter((m) => m.isActive && m.sellableStock <= m.reorderLevel);
+          const buildText = () => {
+            const lines = ["*Medicine Reorder List*", ""];
+            lowMeds.forEach((m, idx) => {
+              const pack = Math.max(1, m.packSize || 1);
+              const suggestedBoxes = Math.max(5, Math.ceil((m.reorderLevel * 2 - m.sellableStock) / pack));
+              lines.push(
+                `${idx + 1}. ${m.name}${m.strength ? ` (${m.strength})` : ""} — Stock: ${m.sellableStock}, Order: ${suggestedBoxes} Box(es)`
+              );
+            });
+            return lines.join("\n");
+          };
+          return (
+            <div className="space-y-3 text-xs">
+              {lowMeds.length === 0 ? (
+                <div className="rounded border border-border bg-surface-muted p-4 text-center text-ink-muted">
+                  All active medicines are above their reorder level.
+                </div>
+              ) : (
+                <div className="max-h-[55vh] overflow-y-auto rounded border border-border">
+                  <table className="w-full border-collapse text-left">
+                    <thead className="bg-surface-muted text-[11px] uppercase text-ink-muted">
+                      <tr>
+                        <th className="px-3 py-2">Medicine</th>
+                        <th className="px-3 py-2 text-right">Current Stock</th>
+                        <th className="px-3 py-2 text-right">Reorder Level</th>
+                        <th className="px-3 py-2 text-right">Suggested Order</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {lowMeds.map((m) => {
+                        const pack = Math.max(1, m.packSize || 1);
+                        const suggestedBoxes = Math.max(5, Math.ceil((m.reorderLevel * 2 - m.sellableStock) / pack));
+                        return (
+                          <tr key={m.id}>
+                            <td className="px-3 py-2 font-medium text-ink">
+                              {m.name} {m.strength ? `· ${m.strength}` : ""}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono text-red-600 font-semibold">
+                              {m.sellableStock}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono text-ink-muted">
+                              {m.reorderLevel}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold text-accent">
+                              {suggestedBoxes} Box(es)
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 border-t border-border pt-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={lowMeds.length === 0}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(buildText());
+                    notify({ tone: "success", title: "Copied for WhatsApp", message: `${lowMeds.length} items copied to clipboard.` });
+                  }}
+                >
+                  Copy for WhatsApp
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={lowMeds.length === 0}
+                  onClick={() => window.print()}
+                >
+                  Print List
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+      </Dialog>
     </div>
   );
 }

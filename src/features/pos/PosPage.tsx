@@ -646,13 +646,18 @@ export function PosPage({
 
         <div className="flex flex-wrap items-center gap-2">
           {activeCashSession ? (
-            <Badge tone="green">
-              Shift Open • Drawer{" "}
-              {formatMoneyMinor(activeCashSession.expectedCashMinor, currencySymbol)}
-            </Badge>
+            <>
+              <Badge tone="green">
+                Shift Open • Drawer{" "}
+                {formatMoneyMinor(activeCashSession.expectedCashMinor, currencySymbol)}
+              </Badge>
+              <Button size="sm" variant="secondary" onClick={() => setTab("sessions")}>
+                Close Register
+              </Button>
+            </>
           ) : (
-            <Button size="sm" variant="secondary" onClick={() => setTab("sessions")}>
-              Open Cash Session
+            <Button size="sm" onClick={() => setTab("sessions")}>
+              Open Register
             </Button>
           )}
 

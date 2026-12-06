@@ -27,6 +27,10 @@ use pharmadesk_core::commands::employees::{
     list_employees, reset_employee_password, unlock_employee, upsert_employee, EmployeeDto,
     EmployeesDirectoryDto, UpsertEmployeeInput,
 };
+use pharmadesk_core::commands::email::{
+    auto_send_daily_email_if_due, get_daily_email_settings, save_daily_email_settings,
+    send_daily_sales_email, DailyEmailSettingsDto, SaveDailyEmailSettingsInput,
+};
 use pharmadesk_core::commands::hardware::{
     detect_hardware_devices, print_receipt_escpos, EscPosPrintResultDto, HardwareDetectionDto,
 };
@@ -1292,6 +1296,36 @@ fn cmd_detect_hardware_devices(
 }
 
 #[tauri::command]
+fn cmd_get_daily_email_settings(
+    state: tauri::State<'_, AppContext>,
+) -> Result<DailyEmailSettingsDto, ApiError> {
+    get_daily_email_settings(&state).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_save_daily_email_settings(
+    state: tauri::State<'_, AppContext>,
+    payload: SaveDailyEmailSettingsInput,
+) -> Result<DailyEmailSettingsDto, ApiError> {
+    save_daily_email_settings(&state, payload).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_send_daily_sales_email(
+    state: tauri::State<'_, AppContext>,
+    target_date: Option<String>,
+) -> Result<String, ApiError> {
+    send_daily_sales_email(&state, target_date).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_auto_send_daily_email_if_due(
+    state: tauri::State<'_, AppContext>,
+) -> Result<Option<String>, ApiError> {
+    auto_send_daily_email_if_due(&state).map_err(map_err)
+}
+
+#[tauri::command]
 fn cmd_print_receipt_escpos(
     state: tauri::State<'_, AppContext>,
     sale_id: String,
@@ -1357,6 +1391,7 @@ fn cmd_clear_reference_catalog(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -1526,6 +1561,10 @@ pub fn run() {
             cmd_reset_employee_password,
             cmd_unlock_employee,
             cmd_detect_hardware_devices,
+            cmd_get_daily_email_settings,
+            cmd_save_daily_email_settings,
+            cmd_send_daily_sales_email,
+            cmd_auto_send_daily_email_if_due,
             cmd_print_receipt_escpos,
             cmd_get_license_status,
             cmd_activate_license_key,

@@ -27,7 +27,19 @@ export function ReceiptPreviewDialog({
 
   if (!receipt) return null;
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    if (saleId && receipt.format !== "A4") {
+      setPrinting(true);
+      try {
+        const res = await hardwareApi.printEscPos(saleId, undefined, false);
+        notify({ tone: "success", title: "Receipt Printed", message: res.message });
+        return;
+      } catch {
+        // Fall back to system print dialog if direct thermal print fails
+      } finally {
+        setPrinting(false);
+      }
+    }
     setPrinting(true);
     try {
       window.print();
@@ -279,14 +291,6 @@ export function ReceiptPreviewDialog({
                     </span>
                     <span className="shrink-0 font-mono font-semibold text-ink">
                       {formatMoneyMinor(it.lineTotalMinor, receipt.currencySymbol)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[10px] text-ink-muted">
-                    <span>
-                      Lot {it.batchNumber} • Exp {it.expiryDate}
-                    </span>
-                    <span>
-                      @ {formatMoneyMinor(it.unitPriceMinor, receipt.currencySymbol)}
                     </span>
                   </div>
                 </div>

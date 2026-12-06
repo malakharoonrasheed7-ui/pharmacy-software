@@ -7,6 +7,7 @@ description = "Core offline pharmacy database, security, inventory, POS, and acc
 [dependencies]
 argon2 = "0.5"
 chrono = { version = "0.4", features = ["serde"] }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }

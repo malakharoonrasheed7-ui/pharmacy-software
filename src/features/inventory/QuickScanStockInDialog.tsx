@@ -175,10 +175,56 @@ export function QuickScanStockInDialog({
         } catch {
           // ignore
         }
+        if (!csvMatchApplied && !parsed.name) {
+          const alphaTokens = (parsed.raw.match(/[A-Za-z]{5,}/g) ?? [])
+            .map((t) => t.replace(/(TAB|CAP|SYP|INJ)$/i, ""))
+            .filter((t) => t.length >= 5 && !/^rs$/i.test(t));
+          for (const tok of alphaTokens) {
+            for (const q of [tok, tok.slice(0, 7)]) {
+              if (q.length < 5) continue;
+              try {
+                const rows = await referenceApi.search(q);
+                const first = rows[0];
+                if (first) {
+                  applyTemplate({
+                    source: "REFERENCE_CSV",
+                    name: first.name,
+                    brandName: first.brandName ?? undefined,
+                    genericName: first.genericName ?? undefined,
+                    categoryName: first.categoryName ?? "General",
+                    dosageForm: first.dosageForm ?? "Tablet",
+                    strength: first.strength ?? "",
+                    packSize: first.packSize || 1,
+                    stripsPerBox: first.stripsPerBox || 1,
+                    tabletsPerStrip: first.tabletsPerStrip || first.packSize || 1,
+                    barcode: first.barcode ?? parsed.barcode,
+                    defaultPurchasePrice: (first.defaultPurchasePriceMinor / 100).toFixed(2),
+                    defaultSellingPrice: (first.defaultSellingPriceMinor / 100).toFixed(2),
+                    prescriptionType:
+                      first.prescriptionType === "RX" || first.prescriptionType === "CONTROLLED"
+                        ? first.prescriptionType
+                        : "OTC",
+                  });
+                  csvMatchApplied = true;
+                  break;
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (csvMatchApplied) break;
+          }
+        }
         if (!csvMatchApplied) {
           const builtIn = searchOfflineMedicineTemplates(parsed.barcode, medicines)[0];
           if (builtIn) applyTemplate(builtIn);
         }
+      }
+    }
+    if (!parsed.sellingPrice) {
+      const rsMatch = parsed.raw.match(/Rs\.?\s*(\d+(?:\.\d{1,2})?)/i);
+      if (rsMatch?.[1]) {
+        setSellingPrice(rsMatch[1]);
       }
     }
     if (parsed.name) setName(parsed.name);
@@ -481,7 +527,7 @@ export function QuickScanStockInDialog({
               required
             />
             <Input
-              label="Quantity (Boxes / Packs) *"
+              label="How many Boxes? (Stock) *"
               type="number"
               min={1}
               value={quantity}
@@ -560,7 +606,7 @@ export function QuickScanStockInDialog({
                 const mult = s * t;
                 const q = Math.max(0, Number.parseInt(quantity, 10) || 0);
                 const sell = Number.parseFloat(sellingPrice) || 0;
-                return `${q} × ${mult} = ${q * mult} units (${(sell / mult).toFixed(2)}/unit)`;
+                return `${q} ${q === 1 ? "Box" : "Boxes"} × ${mult} = ${q * mult} units (${(sell / mult).toFixed(2)}/unit)`;
               })()}
             </span>
           </div>
