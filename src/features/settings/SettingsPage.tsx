@@ -176,6 +176,7 @@ export function SettingsPage({
   const [bkDir, setBkDir] = useState("");
   const [bkKeep, setBkKeep] = useState("10");
   const [bkAutoClose, setBkAutoClose] = useState(false);
+  const [recordRetentionYears, setRecordRetentionYears] = useState("0");
 
   const hydrate = (s: FullSettings) => {
     setSettings(s);
@@ -218,6 +219,10 @@ export function SettingsPage({
     setBkDir(s.backupDirectory ?? "");
     setBkKeep(String(s.backupRetentionCount));
     setBkAutoClose(s.backupAutoOnClose);
+    void settingsApi
+      .getRecordRetentionYears()
+      .then((yrs) => setRecordRetentionYears(String(yrs)))
+      .catch(() => undefined);
   };
 
   useEffect(() => {
@@ -389,6 +394,7 @@ export function SettingsPage({
         backupRetentionCount: Number.parseInt(bkKeep, 10) || 10,
         backupAutoOnClose: bkAutoClose,
       });
+      await settingsApi.saveRecordRetentionYears(Number.parseInt(recordRetentionYears, 10) || 0);
       applySaved(next, "Security & Backup Config");
     } catch (err) {
       notify({
@@ -767,6 +773,22 @@ export function SettingsPage({
                 <Input label="Backup Retention Count" type="number" min={1} value={bkKeep} onChange={(e) => setBkKeep(e.target.value)} disabled={!canSec} />
               </div>
               <Input label="Backup Directory (for Phase 8)" value={bkDir} onChange={(e) => setBkDir(e.target.value)} disabled={!canSec} />
+              <Select
+                label="Record Retention Policy (Sales, Purchases & Audit History)"
+                value={recordRetentionYears}
+                onChange={(e) => setRecordRetentionYears(e.target.value)}
+                disabled={!canSec}
+                options={[
+                  { value: "0", label: "Keep Forever / Unlimited (1, 2, 5, 10+ Years — Recommended)" },
+                  { value: "1", label: "1 Year" },
+                  { value: "2", label: "2 Years" },
+                  { value: "3", label: "3 Years" },
+                  { value: "5", label: "5 Years" },
+                ]}
+              />
+              <div className="rounded border border-border bg-surface-muted px-3 py-2 text-[11px] text-ink-secondary">
+                All pharmacy records (sales, purchases, inventory, prescriptions, and accounting) are stored locally in SQLite and kept safely across years. Even 5–10 years of pharmacy records take very little disk space (~100–200 MB).
+              </div>
               <label className="flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={bkAutoClose} onChange={(e) => setBkAutoClose(e.target.checked)} disabled={!canSec} />
                 Auto-Backup on Application Close (Phase 8)

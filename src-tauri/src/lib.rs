@@ -57,7 +57,8 @@ use pharmadesk_core::commands::reports::{
     ExportFileResultDto, ReportQuery, ReportResultDto,
 };
 use pharmadesk_core::commands::settings::{
-    get_all_settings, update_inventory_settings, update_localization_settings,
+    get_all_settings, get_record_retention_years, save_record_retention_years,
+    update_inventory_settings, update_localization_settings,
     update_pharmacy_profile, update_pos_settings, update_printer_settings,
     update_security_and_backup_settings, upsert_tax_rate, FullSettingsDto,
     UpdateInventorySettingsInput, UpdateLocalizationInput, UpdatePharmacyProfileInput,
@@ -1289,6 +1290,19 @@ fn cmd_unlock_employee(
 }
 
 #[tauri::command]
+fn cmd_get_record_retention_years(state: tauri::State<'_, AppContext>) -> Result<i64, ApiError> {
+    get_record_retention_years(&state).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_save_record_retention_years(
+    state: tauri::State<'_, AppContext>,
+    years: i64,
+) -> Result<i64, ApiError> {
+    save_record_retention_years(&state, years).map_err(map_err)
+}
+
+#[tauri::command]
 fn cmd_detect_hardware_devices(
     state: tauri::State<'_, AppContext>,
 ) -> Result<HardwareDetectionDto, ApiError> {
@@ -1560,6 +1574,8 @@ pub fn run() {
             cmd_upsert_employee,
             cmd_reset_employee_password,
             cmd_unlock_employee,
+            cmd_get_record_retention_years,
+            cmd_save_record_retention_years,
             cmd_detect_hardware_devices,
             cmd_get_daily_email_settings,
             cmd_save_daily_email_settings,

@@ -729,3 +729,32 @@ pub fn update_security_and_backup_settings(
         load_full_settings(tx)
     })
 }
+
+pub fn get_record_retention_years(ctx: &AppContext) -> CoreResult<i64> {
+    ctx.session
+        .require_any_permission(&["settings.view", "settings.manage", "settings.security.manage"])?;
+    let conn = ctx.db.lock_conn()?;
+    let val: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM app_settings WHERE key = 'record_retention_years'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(val.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0))
+}
+
+pub fn save_record_retention_years(ctx: &AppContext, years: i64) -> CoreResult<i64> {
+    ctx.session
+        .require_any_permission(&["settings.security.manage", "settings.manage"])?;
+    let clamped = if years <= 0 { 0 } else { years.clamp(1, 20) };
+    let now = Utc::now().to_rfc3339();
+    let conn = ctx.db.lock_conn()?;
+    conn.execute(
+        "INSERT INTO app_settings (key, value_json, updated_at)
+         VALUES ('record_retention_years', ?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+        rusqlite::params![clamped.to_string(), now],
+    )?;
+    Ok(clamped)
+}

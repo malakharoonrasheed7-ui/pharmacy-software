@@ -748,6 +748,9 @@ export const settingsApi = {
     backupRetentionCount: number;
     backupAutoOnClose: boolean;
   }) => callIpc<FullSettings>("cmd_update_security_and_backup_settings", { input }),
+  getRecordRetentionYears: () => callIpc<number>("cmd_get_record_retention_years"),
+  saveRecordRetentionYears: (years: number) =>
+    callIpc<number>("cmd_save_record_retention_years", { years }),
 };
 
 export const auditApi = {
