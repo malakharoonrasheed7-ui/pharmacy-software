@@ -940,6 +940,107 @@ fn build_report(ctx: &AppContext, query: &ReportQuery) -> CoreResult<ReportResul
                     None,
                 )
             }
+            "inventory_fast_moving" => {
+                let mut stmt = conn.prepare(
+                    "SELECT m.name,
+                            COALESCE(m.rack_location, '—'),
+                            COALESCE(SUM(si.quantity), 0) AS qty_sold,
+                            COALESCE(SUM(si.line_total_minor), 0) AS revenue,
+                            COALESCE((
+                                SELECT SUM(CASE WHEN mb.status='ACTIVE' AND mb.expiry_date >= ?1 THEN MAX(0, bi.quantity_on_hand - bi.reserved_quantity) ELSE 0 END)
+                                FROM medicine_batches mb
+                                JOIN batch_inventory bi ON bi.batch_id = mb.id AND (?4 IS NULL OR bi.branch_id = ?4)
+                                WHERE mb.medicine_id = m.id
+                            ), 0) AS current_stock
+                     FROM sale_items si
+                     JOIN sales s ON s.id = si.sale_id
+                     JOIN medicines m ON m.id = si.medicine_id
+                     WHERE s.status IN ('COMPLETED', 'PARTIAL_RETURN', 'RETURNED')
+                       AND (?2 IS NULL OR s.sale_date >= ?2)
+                       AND (?3 IS NULL OR s.sale_date <= ?3)
+                       AND (?4 IS NULL OR s.branch_id = ?4)
+                     GROUP BY m.id
+                     ORDER BY qty_sold DESC, revenue DESC
+                     LIMIT 50",
+                )?;
+                let r = stmt
+                    .query_map(rusqlite::params![today_str, df, dt, branch_id], |row| {
+                        Ok(vec![
+                            ReportCellDto::Text(row.get(0)?),
+                            ReportCellDto::Text(row.get(1)?),
+                            ReportCellDto::Integer(row.get(2)?),
+                            ReportCellDto::Money(row.get(3)?),
+                            ReportCellDto::Integer(row.get(4)?),
+                        ])
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                (
+                    "Fast-Moving Medicines",
+                    vec![
+                        col("med", "Medicine", "TEXT"),
+                        col("rack", "Rack / Shelf", "TEXT"),
+                        col("sold", "Qty Sold", "INTEGER"),
+                        col("rev", "Sales Revenue", "MONEY"),
+                        col("stock", "Current Stock", "INTEGER"),
+                    ],
+                    r,
+                    None,
+                )
+            }
+            "inventory_dead_stock" => {
+                let mut stmt = conn.prepare(
+                    "SELECT m.name,
+                            COALESCE(m.rack_location, '—'),
+                            COALESCE(SUM(CASE WHEN mb.status='ACTIVE' AND mb.expiry_date >= ?1 THEN MAX(0, bi.quantity_on_hand - bi.reserved_quantity) ELSE 0 END), 0) AS qty,
+                            COALESCE(SUM(CASE WHEN mb.status='ACTIVE' AND mb.expiry_date >= ?1 THEN MAX(0, bi.quantity_on_hand - bi.reserved_quantity) * mb.purchase_cost_minor ELSE 0 END), 0) AS cost_val,
+                            COALESCE((
+                                SELECT MAX(s2.sale_date)
+                                FROM sale_items si2
+                                JOIN sales s2 ON s2.id = si2.sale_id
+                                WHERE si2.medicine_id = m.id AND s2.status IN ('COMPLETED', 'PARTIAL_RETURN', 'RETURNED')
+                            ), 'Never') AS last_sold
+                     FROM medicines m
+                     JOIN medicine_batches mb ON mb.medicine_id = m.id
+                     JOIN batch_inventory bi ON bi.batch_id = mb.id AND (?4 IS NULL OR bi.branch_id = ?4)
+                     WHERE m.is_active = 1
+                       AND NOT EXISTS (
+                           SELECT 1
+                           FROM sale_items si
+                           JOIN sales s ON s.id = si.sale_id
+                           WHERE si.medicine_id = m.id
+                             AND s.status IN ('COMPLETED', 'PARTIAL_RETURN', 'RETURNED')
+                             AND (?2 IS NULL OR s.sale_date >= ?2)
+                             AND (?3 IS NULL OR s.sale_date <= ?3)
+                             AND (?4 IS NULL OR s.branch_id = ?4)
+                       )
+                     GROUP BY m.id
+                     HAVING qty > 0
+                     ORDER BY cost_val DESC, m.name ASC",
+                )?;
+                let r = stmt
+                    .query_map(rusqlite::params![today_str, df, dt, branch_id], |row| {
+                        Ok(vec![
+                            ReportCellDto::Text(row.get(0)?),
+                            ReportCellDto::Text(row.get(1)?),
+                            ReportCellDto::Integer(row.get(2)?),
+                            ReportCellDto::Money(row.get(3)?),
+                            ReportCellDto::Text(row.get(4)?),
+                        ])
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                (
+                    "Dead Stock (No Sales in Period)",
+                    vec![
+                        col("med", "Medicine", "TEXT"),
+                        col("rack", "Rack / Shelf", "TEXT"),
+                        col("qty", "Sellable Stock", "INTEGER"),
+                        col("cost", "Trapped Cost Value", "MONEY"),
+                        col("last", "Last Sold Date", "TEXT"),
+                    ],
+                    r,
+                    None,
+                )
+            }
             "inventory_batches" | "inventory_valuation" | "inventory_expiring" | "inventory_expired" | "inventory_quarantined" => {
                 let mode = match key {
                     "inventory_expiring" => 1,

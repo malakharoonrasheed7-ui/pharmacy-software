@@ -58,6 +58,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0009_pack_hierarchy",
         sql: include_str!("../../migrations/0009_pack_hierarchy.sql"),
     },
+    Migration {
+        version: 10,
+        name: "0010_rack_location",
+        sql: include_str!("../../migrations/0010_rack_location.sql"),
+    },
 ];
 
 pub struct Database {

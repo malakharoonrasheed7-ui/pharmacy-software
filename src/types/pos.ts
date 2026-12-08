@@ -22,6 +22,7 @@ export interface PosSearchMedicine {
   strength: string | null;
   dosageForm: string | null;
   barcode: string | null;
+  rackLocation?: string | null;
   taxRateBps: number;
   prescriptionType: string;
   packSize?: number;

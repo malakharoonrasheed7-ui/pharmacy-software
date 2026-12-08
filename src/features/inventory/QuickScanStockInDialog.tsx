@@ -41,6 +41,7 @@ export function QuickScanStockInDialog({
   const [tabletsPerStrip, setTabletsPerStrip] = useState("10");
   const [packSize, setPackSize] = useState("10");
   const [barcode, setBarcode] = useState("");
+  const [rackLocation, setRackLocation] = useState("");
   const [prescriptionType, setPrescriptionType] = useState<"OTC" | "RX" | "CONTROLLED">("OTC");
 
   const [batchNumber, setBatchNumber] = useState("");
@@ -315,6 +316,7 @@ export function QuickScanStockInDialog({
         stripsPerBox: parsedStrips,
         tabletsPerStrip: parsedTabsPerStrip,
         barcode: barcode.trim() || undefined,
+        rackLocation: rackLocation.trim() || undefined,
         defaultPurchasePriceMinor: costMinor,
         defaultSellingPriceMinor: sellMinor,
         reorderLevel: 10,
@@ -470,6 +472,12 @@ export function QuickScanStockInDialog({
               label="Barcode / GTIN"
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
+            />
+            <Input
+              label="Rack / Shelf Location"
+              value={rackLocation}
+              onChange={(e) => setRackLocation(e.target.value)}
+              placeholder="e.g. Rack A-3, Fridge 1"
             />
             <Input
               label="Dosage Form"

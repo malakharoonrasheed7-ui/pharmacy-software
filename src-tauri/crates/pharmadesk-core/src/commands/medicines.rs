@@ -43,6 +43,7 @@ pub struct MedicineDto {
     pub prescription_type: String,
     pub is_active: bool,
     pub description: Option<String>,
+    pub rack_location: Option<String>,
     pub sellable_stock: i64,
     pub expired_stock: i64,
     pub quarantined_stock: i64,
@@ -87,6 +88,8 @@ pub struct UpsertMedicineInput {
     pub prescription_type: String,
     pub is_active: Option<bool>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub rack_location: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,7 +212,7 @@ pub fn list_medicines(ctx: &AppContext, filter: MedicineFilter) -> CoreResult<Ve
                 WHERE mb.medicine_id = m.id AND mb.status = 'QUARANTINED'
             ), 0) AS quarantined_stock,
             (SELECT COUNT(*) FROM medicine_batches mb WHERE mb.medicine_id = m.id) AS batch_count,
-            m.created_at, m.updated_at
+            m.created_at, m.updated_at, m.rack_location
          FROM medicines m
          LEFT JOIN generic_medicines g ON g.id = m.generic_id
          LEFT JOIN manufacturers mfr ON mfr.id = m.manufacturer_id
@@ -279,6 +282,7 @@ pub fn list_medicines(ctx: &AppContext, filter: MedicineFilter) -> CoreResult<Ve
                     batch_count: r.get(32)?,
                     created_at: r.get(33)?,
                     updated_at: r.get(34)?,
+                    rack_location: r.get(35)?,
                 })
             },
         )?
@@ -489,8 +493,9 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         prescription_type = ?19,
                         is_active = ?20,
                         description = ?21,
-                        updated_at = ?22
-                     WHERE id = ?23",
+                        rack_location = ?22,
+                        updated_at = ?23
+                     WHERE id = ?24",
                     rusqlite::params![
                         sku,
                         name,
@@ -513,6 +518,7 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         prescription_type,
                         if is_active { 1 } else { 0 },
                         description,
+                        clean_opt(input.rack_location.as_deref()),
                         now,
                         existing_id,
                     ],
@@ -532,12 +538,12 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         id, sku, name, brand_name, generic_id, manufacturer_id, category_id,
                         dosage_form, strength, packaging, base_unit_id, pack_size, strips_per_box, tablets_per_strip, barcode,
                         default_purchase_price_minor, default_selling_price_minor, tax_rate_id,
-                        reorder_level, prescription_type, is_active, description, created_at, updated_at
+                        reorder_level, prescription_type, is_active, description, rack_location, created_at, updated_at
                     ) VALUES (
                         ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                         ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
                         ?16, ?17, ?18,
-                        ?19, ?20, ?21, ?22, ?23, ?23
+                        ?19, ?20, ?21, ?22, ?23, ?24, ?24
                     )",
                     rusqlite::params![
                         new_id,
@@ -562,6 +568,7 @@ pub fn upsert_medicine(ctx: &AppContext, input: UpsertMedicineInput) -> CoreResu
                         prescription_type,
                         if is_active { 1 } else { 0 },
                         description,
+                        clean_opt(input.rack_location.as_deref()),
                         now,
                     ],
                 )?;

@@ -88,6 +88,7 @@ export function MedicinesPage({
   const [fPackSize, setFPackSize] = useState("1");
   const [fPricePerBox, setFPricePerBox] = useState(false);
   const [fBarcode, setFBarcode] = useState("");
+  const [fRackLocation, setFRackLocation] = useState("");
   const [fPurchasePrice, setFPurchasePrice] = useState("0.00");
   const [fSellingPrice, setFSellingPrice] = useState("0.00");
   const [fTaxRateId, setFTaxRateId] = useState("tax-exempt");
@@ -261,6 +262,7 @@ export function MedicinesPage({
     setFPackSize("1");
     setFPricePerBox(false);
     setFBarcode("");
+    setFRackLocation("");
     setFPurchasePrice("0.00");
     setFSellingPrice("0.00");
     setFTaxRateId(taxRates.find((t) => t.isDefault)?.id ?? "tax-exempt");
@@ -290,6 +292,7 @@ export function MedicinesPage({
     setFPackSize(String(m.packSize));
     setFPricePerBox(false);
     setFBarcode(m.barcode ?? "");
+    setFRackLocation(m.rackLocation ?? "");
     setFPurchasePrice(minorToInputString(m.defaultPurchasePriceMinor));
     setFSellingPrice(minorToInputString(m.defaultSellingPriceMinor));
     setFTaxRateId(m.taxRateId ?? "tax-exempt");
@@ -355,6 +358,7 @@ export function MedicinesPage({
         stripsPerBox,
         tabletsPerStrip,
         barcode: fBarcode || undefined,
+        rackLocation: fRackLocation.trim() || undefined,
         defaultPurchasePriceMinor: purchaseMinor,
         defaultSellingPriceMinor: sellingMinor,
         taxRateId: fTaxRateId || undefined,
@@ -455,6 +459,11 @@ export function MedicinesPage({
         <div className="font-mono text-2xs">
           <div>{m.barcode ?? "—"}</div>
           <div className="text-ink-muted">{m.sku}</div>
+          {m.rackLocation && (
+            <div className="mt-0.5 inline-block rounded border border-blue-200 bg-blue-50 px-1 text-[10px] font-sans font-semibold text-blue-700">
+              {m.rackLocation}
+            </div>
+          )}
         </div>
       ),
     },
@@ -960,14 +969,18 @@ export function MedicinesPage({
                 { value: "CONTROLLED", label: "CONTROLLED" },
               ]}
             />
-            <div className="sm:col-span-2">
-              <Textarea
-                label="Description"
-                rows={2}
-                value={fDescription}
-                onChange={(e) => setFDescription(e.target.value)}
-              />
-            </div>
+            <Input
+              label="Rack / Shelf Location"
+              value={fRackLocation}
+              onChange={(e) => setFRackLocation(e.target.value)}
+              placeholder="e.g. Rack A-3, Fridge 1"
+            />
+            <Textarea
+              label="Description"
+              rows={2}
+              value={fDescription}
+              onChange={(e) => setFDescription(e.target.value)}
+            />
           </div>
 
           <label className="flex items-center gap-2 text-xs text-ink-secondary">

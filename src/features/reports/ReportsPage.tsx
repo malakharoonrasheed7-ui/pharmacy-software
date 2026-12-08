@@ -52,6 +52,8 @@ const CATALOG: Record<ReportCategory, { key: string; label: string }[]> = {
     { key: "inventory_batches", label: "Batch-Wise Stock & Valuation" },
     { key: "inventory_low_stock", label: "Low-Stock Medicines" },
     { key: "inventory_out_of_stock", label: "Out-of-Stock Medicines" },
+    { key: "inventory_fast_moving", label: "Fast-Moving Medicines" },
+    { key: "inventory_dead_stock", label: "Dead Stock (No Sales)" },
     { key: "inventory_expiring", label: "Expiring Batches" },
     { key: "inventory_expired", label: "Expired Batches" },
     { key: "inventory_quarantined", label: "Quarantined Stock" },

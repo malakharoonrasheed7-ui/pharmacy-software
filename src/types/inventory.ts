@@ -90,6 +90,7 @@ export interface Medicine {
   prescriptionType: "OTC" | "RX" | "CONTROLLED";
   isActive: boolean;
   description: string | null;
+  rackLocation?: string | null;
   sellableStock: number;
   expiredStock: number;
   quarantinedStock: number;
@@ -130,6 +131,7 @@ export interface UpsertMedicineInput {
   prescriptionType: "OTC" | "RX" | "CONTROLLED";
   isActive?: boolean;
   description?: string;
+  rackLocation?: string;
 }
 
 export interface CsvMedicineRow {
