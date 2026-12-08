@@ -238,6 +238,17 @@ export function SettingsPage({
         if (cancelled) return;
         setError(err instanceof IpcError ? err.message : "Failed to load settings.");
       });
+    void emailApi
+      .getSettings()
+      .then((es) => {
+        if (cancelled) return;
+        setEmailEnabled(es.enabled);
+        setEmailRecipient(es.recipientEmail);
+        setEmailUser(es.smtpUsername);
+        setEmailPass(es.smtpPassword);
+        setEmailLastSent(es.lastSentDate);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
