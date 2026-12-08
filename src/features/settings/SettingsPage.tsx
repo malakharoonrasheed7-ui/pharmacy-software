@@ -95,8 +95,8 @@ export function SettingsPage({
   // Daily Auto-Email state
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [emailRecipient, setEmailRecipient] = useState("");
-  const [emailHost, setEmailHost] = useState("smtp.gmail.com");
-  const [emailPort, setEmailPort] = useState("587");
+  const emailHost = "smtp.gmail.com";
+  const emailPort = "587";
   const [emailUser, setEmailUser] = useState("");
   const [emailPass, setEmailPass] = useState("");
   const [emailLastSent, setEmailLastSent] = useState<string | null>(null);
@@ -784,38 +784,14 @@ export function SettingsPage({
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-2">
                 <div>
-                  <h3 className="text-sm font-semibold text-ink">Daily Sales Auto-Email (SMTP)</h3>
+                  <h3 className="text-sm font-semibold text-ink">Daily Sales Auto-Email</h3>
                   <p className="text-xs text-ink-muted">
-                    Automatically email daily sales summary (Gross, Cash, Card, Returns, Top Items) to the owner.
+                    Automatically email daily sales summary to the owner when the register closes.
                   </p>
                 </div>
                 {emailLastSent && (
                   <Badge tone="green">Last sent: {emailLastSent}</Badge>
                 )}
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={async () => {
-                    try {
-                      const s = await emailApi.getSettings();
-                      setEmailEnabled(s.enabled);
-                      setEmailRecipient(s.recipientEmail);
-                      setEmailHost(s.smtpHost || "smtp.gmail.com");
-                      setEmailPort(String(s.smtpPort || 587));
-                      setEmailUser(s.smtpUsername);
-                      setEmailPass(s.smtpPassword);
-                      setEmailLastSent(s.lastSentDate);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Load Saved Email Config
-                </Button>
               </div>
               <label className="flex items-center gap-2 text-xs font-medium text-ink">
                 <input
@@ -827,34 +803,21 @@ export function SettingsPage({
               </label>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Input
-                  label="Owner / Recipient Email *"
+                  label="Send Report To (Owner Email) *"
                   type="email"
                   value={emailRecipient}
                   onChange={(e) => setEmailRecipient(e.target.value)}
-                  placeholder="owner@pharmacy.com"
+                  placeholder="owner@gmail.com"
                 />
                 <Input
-                  label="SMTP Host *"
-                  value={emailHost}
-                  onChange={(e) => setEmailHost(e.target.value)}
-                  placeholder="smtp.gmail.com"
-                />
-                <Input
-                  label="SMTP Port *"
-                  type="number"
-                  value={emailPort}
-                  onChange={(e) => setEmailPort(e.target.value)}
-                  placeholder="587"
-                />
-                <Input
-                  label="Sender Email (SMTP Username) *"
+                  label="Send From (Your Gmail) *"
                   type="email"
                   value={emailUser}
                   onChange={(e) => setEmailUser(e.target.value)}
                   placeholder="your-gmail@gmail.com"
                 />
                 <Input
-                  label="SMTP App Password *"
+                  label="Gmail App Password *"
                   type="password"
                   value={emailPass}
                   onChange={(e) => setEmailPass(e.target.value)}

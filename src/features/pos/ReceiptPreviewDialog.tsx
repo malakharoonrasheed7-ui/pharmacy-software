@@ -301,20 +301,6 @@ export function ReceiptPreviewDialog({
 
             {/* Totals */}
             <div className="space-y-1 text-[11px]">
-              <div className="flex justify-between text-ink-secondary">
-                <span>Subtotal</span>
-                <span className="font-mono">
-                  {formatMoneyMinor(receipt.subtotalMinor, receipt.currencySymbol)}
-                </span>
-              </div>
-              {receipt.discountMinor > 0 && (
-                <div className="flex justify-between text-ink-secondary">
-                  <span>Discount</span>
-                  <span className="font-mono">
-                    -{formatMoneyMinor(receipt.discountMinor, receipt.currencySymbol)}
-                  </span>
-                </div>
-              )}
               {receipt.taxMinor > 0 && (
                 <div className="flex justify-between text-ink-secondary">
                   <span>Tax</span>
@@ -323,7 +309,7 @@ export function ReceiptPreviewDialog({
                   </span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-dashed border-slate-300 pt-1 text-xs font-bold text-ink">
+              <div className="flex justify-between text-xs font-bold text-ink">
                 <span>TOTAL</span>
                 <span className="font-mono">
                   {formatMoneyMinor(receipt.totalMinor, receipt.currencySymbol)}

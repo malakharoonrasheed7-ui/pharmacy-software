@@ -517,32 +517,105 @@ export function InventoryPage({
       </div>
 
       {tab === "batches" && (
-        <DataTable
-          rows={batches}
-          columns={batchCols}
-          rowKey={(b) => b.id}
-          searchText={batchSearch}
-          onSearchChange={setBatchSearch}
-          searchPlaceholder="Search medicine, batch #, SKU, barcode..."
-          loading={loading}
-          error={error}
-          emptyMessage="No inventory batches recorded. Add an opening batch or receive stock via Purchases."
-          toolbarRight={
-            <select
-              value={expiryFilter}
-              onChange={(e) => setExpiryFilter(e.target.value)}
-              className="h-7 rounded border border-border bg-white px-2 text-xs text-ink"
-            >
-              <option value="ALL">All Batch States</option>
-              <option value="SELLABLE">Sellable (incl. Near Expiry)</option>
-              <option value="NEAR_EXPIRY">Near Expiry</option>
-              <option value="EXPIRED">Expired</option>
-              <option value="QUARANTINED">Quarantined</option>
-              <option value="WRITTEN_OFF">Written Off</option>
-            </select>
-          }
-          pageSize={12}
-        />
+        <div className="space-y-3">
+          {(() => {
+            const sellable = batches.filter(
+              (b) =>
+                (b.expiryState === "SELLABLE" || b.expiryState === "NEAR_EXPIRY") &&
+                b.availableQuantity > 0
+            );
+            const medCount = new Set(sellable.map((b) => b.medicineId)).size;
+            const totalUnits = sellable.reduce((s, b) => s + b.availableQuantity, 0);
+            const totalPurchaseMinor = sellable.reduce(
+              (s, b) => s + b.availableQuantity * b.purchaseCostMinor,
+              0
+            );
+            const totalSellingMinor = sellable.reduce(
+              (s, b) => s + b.availableQuantity * b.sellingPriceMinor,
+              0
+            );
+            const expectedProfitMinor = totalSellingMinor - totalPurchaseMinor;
+            return (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <Card className="p-3">
+                  <div className="text-[11px] font-medium text-ink-muted">
+                    Total Medicines in Stock
+                  </div>
+                  <div className="mt-0.5 font-mono text-base font-bold text-ink">
+                    {medCount} Medicines
+                  </div>
+                  <div className="text-[11px] text-ink-secondary">
+                    {totalUnits.toLocaleString()} total units remaining
+                  </div>
+                </Card>
+                <Card className="p-3">
+                  <div className="text-[11px] font-medium text-ink-muted">
+                    Total Purchase Value (Cost)
+                  </div>
+                  <div className="mt-0.5 font-mono text-base font-bold text-ink">
+                    {formatMoneyMinor(totalPurchaseMinor, currencySymbol)}
+                  </div>
+                  <div className="text-[11px] text-ink-secondary">
+                    Remaining stock at purchase price
+                  </div>
+                </Card>
+                <Card className="p-3">
+                  <div className="text-[11px] font-medium text-ink-muted">
+                    Total Selling Value (Retail)
+                  </div>
+                  <div className="mt-0.5 font-mono text-base font-bold text-accent">
+                    {formatMoneyMinor(totalSellingMinor, currencySymbol)}
+                  </div>
+                  <div className="text-[11px] text-ink-secondary">
+                    Total value if all stock is sold
+                  </div>
+                </Card>
+                <Card className="p-3">
+                  <div className="text-[11px] font-medium text-ink-muted">
+                    Expected Profit
+                  </div>
+                  <div
+                    className={`mt-0.5 font-mono text-base font-bold ${
+                      expectedProfitMinor >= 0 ? "text-emerald-600" : "text-red-600"
+                    }`}
+                  >
+                    {formatMoneyMinor(expectedProfitMinor, currencySymbol)}
+                  </div>
+                  <div className="text-[11px] text-ink-secondary">
+                    Auto-updates after every daily sale
+                  </div>
+                </Card>
+              </div>
+            );
+          })()}
+
+          <DataTable
+            rows={batches}
+            columns={batchCols}
+            rowKey={(b) => b.id}
+            searchText={batchSearch}
+            onSearchChange={setBatchSearch}
+            searchPlaceholder="Search medicine, batch #, SKU, barcode..."
+            loading={loading}
+            error={error}
+            emptyMessage="No inventory batches recorded. Add an opening batch or receive stock via Purchases."
+            toolbarRight={
+              <select
+                value={expiryFilter}
+                onChange={(e) => setExpiryFilter(e.target.value)}
+                className="h-7 rounded border border-border bg-white px-2 text-xs text-ink"
+              >
+                <option value="ALL">All Batch States</option>
+                <option value="SELLABLE">Sellable (incl. Near Expiry)</option>
+                <option value="NEAR_EXPIRY">Near Expiry</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="QUARANTINED">Quarantined</option>
+                <option value="WRITTEN_OFF">Written Off</option>
+              </select>
+            }
+            pageSize={12}
+          />
+        </div>
       )}
 
       {tab === "adjustments" && (

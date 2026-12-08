@@ -53,6 +53,7 @@ interface CartLine {
   tabletsPerStrip: number;
   quantity: number;
   discountMinor: number;
+  discountPercent?: number;
   prescriptionItemId?: string;
 }
 
@@ -102,6 +103,7 @@ export function PosPage({
   } | null>(null);
   const [pickerMode, setPickerMode] = useState<"UNIT" | "STRIP" | "BOX">("STRIP");
   const [pickerQty, setPickerQty] = useState("1");
+  const [pickerDiscountPct, setPickerDiscountPct] = useState("0");
 
   const [customers, setCustomers] = useState<PosCustomer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState("cust-walk-in");
@@ -178,15 +180,17 @@ export function PosPage({
   }, [fetchPosContext]);
 
   const commitBatchUnitsToCart = useCallback(
-    (med: PosSearchMedicine, batch: PosBatchOption, unitsToAdd: number) => {
+    (med: PosSearchMedicine, batch: PosBatchOption, unitsToAdd: number, discountPct = 0) => {
       const qtyToAdd = Math.max(1, unitsToAdd);
+      const clampedPct = Math.max(0, Math.min(100, discountPct));
       setBarcodeNotFound(null);
       setCart((prev) => {
         const existingIdx = prev.findIndex((c) => c.batchId === batch.batchId);
         if (existingIdx >= 0) {
           const existing = prev[existingIdx];
           if (!existing) return prev;
-          if (existing.quantity + qtyToAdd > batch.availableQty) {
+          const nextQty = existing.quantity + qtyToAdd;
+          if (nextQty > batch.availableQty) {
             notify({
               tone: "error",
               title: "Insufficient Batch Stock",
@@ -194,8 +198,12 @@ export function PosPage({
             });
             return prev;
           }
+          const nextPct = clampedPct > 0 ? clampedPct : (existing.discountPercent ?? 0);
+          const nextDisc = Math.round((existing.unitPriceMinor * nextQty * nextPct) / 100);
           return prev.map((c, idx) =>
-            idx === existingIdx ? { ...c, quantity: c.quantity + qtyToAdd } : c
+            idx === existingIdx
+              ? { ...c, quantity: nextQty, discountPercent: nextPct, discountMinor: nextDisc }
+              : c
           );
         }
         if (qtyToAdd > batch.availableQty) {
@@ -206,6 +214,7 @@ export function PosPage({
           });
           return prev;
         }
+        const discMinor = Math.round((batch.sellingPriceMinor * qtyToAdd * clampedPct) / 100);
         return [
           ...prev,
           {
@@ -222,7 +231,8 @@ export function PosPage({
             packSize: Math.max(1, med.packSize ?? 1),
             tabletsPerStrip: Math.max(1, med.tabletsPerStrip ?? med.packSize ?? 1),
             quantity: qtyToAdd,
-            discountMinor: 0,
+            discountMinor: discMinor,
+            discountPercent: clampedPct,
           },
         ];
       });
@@ -247,10 +257,11 @@ export function PosPage({
                 : "UNIT"
         );
         setPickerQty("1");
+        setPickerDiscountPct("0");
         setUnitPickerTarget({ med, batch });
         return;
       }
-      commitBatchUnitsToCart(med, batch, 1);
+      commitBatchUnitsToCart(med, batch, 1, 0);
     },
     [commitBatchUnitsToCart]
   );
@@ -920,11 +931,16 @@ export function PosPage({
                             type="button"
                             onClick={() =>
                               setCart((prev) =>
-                                prev.map((c) =>
-                                  c.key === line.key
-                                    ? { ...c, quantity: Math.max(1, c.quantity - 1) }
-                                    : c
-                                )
+                                prev.map((c) => {
+                                  if (c.key !== line.key) return c;
+                                  const q = Math.max(1, c.quantity - 1);
+                                  const pct = c.discountPercent ?? 0;
+                                  return {
+                                    ...c,
+                                    quantity: q,
+                                    discountMinor: Math.round((c.unitPriceMinor * q * pct) / 100),
+                                  };
+                                })
                               )
                             }
                             className="h-6 w-6 rounded border border-border bg-white text-xs hover:bg-surface-subtle"
@@ -945,9 +961,17 @@ export function PosPage({
                                 )
                               );
                               setCart((prev) =>
-                                prev.map((c) =>
-                                  c.key === line.key ? { ...c, quantity: nextQty } : c
-                                )
+                                prev.map((c) => {
+                                  if (c.key !== line.key) return c;
+                                  const pct = c.discountPercent ?? 0;
+                                  return {
+                                    ...c,
+                                    quantity: nextQty,
+                                    discountMinor: Math.round(
+                                      (c.unitPriceMinor * nextQty * pct) / 100
+                                    ),
+                                  };
+                                })
                               );
                             }}
                             className="h-6 w-12 rounded border border-border text-center font-mono text-xs"
@@ -956,14 +980,16 @@ export function PosPage({
                             type="button"
                             onClick={() =>
                               setCart((prev) =>
-                                prev.map((c) =>
-                                  c.key === line.key
-                                    ? {
-                                        ...c,
-                                        quantity: Math.min(line.availableQty, c.quantity + 1),
-                                      }
-                                    : c
-                                )
+                                prev.map((c) => {
+                                  if (c.key !== line.key) return c;
+                                  const q = Math.min(line.availableQty, c.quantity + 1);
+                                  const pct = c.discountPercent ?? 0;
+                                  return {
+                                    ...c,
+                                    quantity: q,
+                                    discountMinor: Math.round((c.unitPriceMinor * q * pct) / 100),
+                                  };
+                                })
                               )
                             }
                             className="h-6 w-6 rounded border border-border bg-white text-xs hover:bg-surface-subtle"
@@ -983,17 +1009,18 @@ export function PosPage({
                               type="button"
                               onClick={() =>
                                 setCart((prev) =>
-                                  prev.map((c) =>
-                                    c.key === line.key
-                                      ? {
-                                          ...c,
-                                          quantity: Math.min(
-                                            line.availableQty,
-                                            c.quantity + btn.delta
-                                          ),
-                                        }
-                                      : c
-                                  )
+                                  prev.map((c) => {
+                                    if (c.key !== line.key) return c;
+                                    const q = Math.min(line.availableQty, c.quantity + btn.delta);
+                                    const pct = c.discountPercent ?? 0;
+                                    return {
+                                      ...c,
+                                      quantity: q,
+                                      discountMinor: Math.round(
+                                        (c.unitPriceMinor * q * pct) / 100
+                                      ),
+                                    };
+                                  })
                                 )
                               }
                               className="h-6 rounded border border-border bg-surface-muted px-1.5 text-[10px] font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
@@ -1007,13 +1034,90 @@ export function PosPage({
                           </span>
                         </div>
 
-                        <div className="font-mono font-semibold text-ink">
-                          {formatMoneyMinor(
-                            line.unitPriceMinor * line.quantity - line.discountMinor,
-                            currencySymbol
+                        <div className="text-right font-mono">
+                          {line.discountMinor > 0 && (
+                            <div className="text-[10px] text-ink-muted line-through">
+                              {formatMoneyMinor(
+                                line.unitPriceMinor * line.quantity,
+                                currencySymbol
+                              )}
+                            </div>
                           )}
+                          <div className="font-semibold text-ink">
+                            {formatMoneyMinor(
+                              line.unitPriceMinor * line.quantity - line.discountMinor,
+                              currencySymbol
+                            )}
+                          </div>
                         </div>
                       </div>
+                      {canDiscount && (
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-1 text-[11px]">
+                          <span className="text-ink-muted">Discount %:</span>
+                          <div className="flex items-center gap-1">
+                            {[0, 5, 10].map((pct) => {
+                              const active = (line.discountPercent ?? 0) === pct;
+                              return (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() =>
+                                    setCart((prev) =>
+                                      prev.map((c) =>
+                                        c.key === line.key
+                                          ? {
+                                              ...c,
+                                              discountPercent: pct,
+                                              discountMinor: Math.round(
+                                                (c.unitPriceMinor * c.quantity * pct) / 100
+                                              ),
+                                            }
+                                          : c
+                                      )
+                                    )
+                                  }
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                                    active
+                                      ? "border-accent bg-accent text-white"
+                                      : "border-border bg-white text-ink-secondary hover:bg-surface-subtle"
+                                  }`}
+                                >
+                                  {pct}%
+                                </button>
+                              );
+                            })}
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              aria-label={`Discount percent for ${line.medicineName}`}
+                              value={line.discountPercent ?? 0}
+                              onChange={(e) => {
+                                const pct = Math.max(
+                                  0,
+                                  Math.min(100, Number.parseFloat(e.target.value) || 0)
+                                );
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    c.key === line.key
+                                      ? {
+                                          ...c,
+                                          discountPercent: pct,
+                                          discountMinor: Math.round(
+                                            (c.unitPriceMinor * c.quantity * pct) / 100
+                                          ),
+                                        }
+                                      : c
+                                  )
+                                );
+                              }}
+                              className="h-5 w-12 rounded border border-border bg-white px-1 text-right font-mono text-[10px]"
+                            />
+                            <span className="text-[10px] text-ink-muted">%</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -1021,21 +1125,61 @@ export function PosPage({
 
               <div className="space-y-2 border-t border-border bg-surface-muted p-3 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-ink-secondary">Subtotal</span>
-                  <span className="font-mono">
+                  <span className="text-ink-secondary">Original Subtotal</span>
+                  <span
+                    className={`font-mono ${
+                      itemDiscountMinor > 0 ? "text-ink-muted line-through" : ""
+                    }`}
+                  >
                     {formatMoneyMinor(subtotalMinor, currencySymbol)}
                   </span>
                 </div>
-                {canDiscount && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-secondary">Invoice Discount ({currencySymbol})</span>
-                    <input
-                      type="text"
-                      value={invoiceDiscountStr}
-                      onChange={(e) => setInvoiceDiscountStr(e.target.value)}
-                      className="h-6 w-24 rounded border border-border bg-white px-2 text-right font-mono text-xs"
-                    />
+                {itemDiscountMinor > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>After Medicine Discount</span>
+                    <span className="font-mono font-semibold">
+                      {formatMoneyMinor(netAfterItemDisc, currencySymbol)}
+                    </span>
                   </div>
+                )}
+                {canDiscount && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-secondary">Apply Bill Discount %</span>
+                      <div className="flex items-center gap-1">
+                        {[0, 5, 10].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => {
+                              setInvoiceDiscountStr("0.00");
+                              setCart((prev) =>
+                                prev.map((c) => ({
+                                  ...c,
+                                  discountPercent: pct,
+                                  discountMinor: Math.round(
+                                    (c.unitPriceMinor * c.quantity * pct) / 100
+                                  ),
+                                }))
+                              );
+                            }}
+                            className="rounded border border-border bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-accent"
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-secondary">Extra Discount ({currencySymbol})</span>
+                      <input
+                        type="text"
+                        value={invoiceDiscountStr}
+                        onChange={(e) => setInvoiceDiscountStr(e.target.value)}
+                        className="h-6 w-24 rounded border border-border bg-white px-2 text-right font-mono text-xs"
+                      />
+                    </div>
+                  </>
                 )}
                 {taxMinor > 0 && (
                   <div className="flex justify-between">
@@ -1230,6 +1374,9 @@ export function PosPage({
           const mult = pickerMode === "BOX" ? packSize : pickerMode === "STRIP" ? tabsPerStrip : 1;
           const totalUnits = qtyNum * mult;
           const totalMinor = totalUnits * batch.sellingPriceMinor;
+          const pctNum = Math.max(0, Math.min(100, Number.parseFloat(pickerDiscountPct) || 0));
+          const discMinor = Math.round((totalMinor * pctNum) / 100);
+          const finalMinor = totalMinor - discMinor;
           const exceedsStock = totalUnits > batch.availableQty;
           const formLower = (med.dosageForm ?? "").toLowerCase();
           const itemWord = formLower.includes("cap")
@@ -1245,7 +1392,7 @@ export function PosPage({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (exceedsStock) return;
-                commitBatchUnitsToCart(med, batch, totalUnits);
+                commitBatchUnitsToCart(med, batch, totalUnits, pctNum);
                 setUnitPickerTarget(null);
               }}
               className="space-y-3 text-xs"
@@ -1322,11 +1469,53 @@ export function PosPage({
                     Total: <span className="font-mono font-semibold text-ink">{totalUnits}</span>{" "}
                     {totalUnits === 1 ? itemWord : itemWordPlural}
                   </div>
+                  {pctNum > 0 && (
+                    <div className="font-mono text-[11px] text-ink-muted line-through">
+                      {formatMoneyMinor(totalMinor, currencySymbol)}
+                    </div>
+                  )}
                   <div className="font-mono text-sm font-bold text-ink">
-                    {formatMoneyMinor(totalMinor, currencySymbol)}
+                    {formatMoneyMinor(finalMinor, currencySymbol)}
+                    {pctNum > 0 && (
+                      <span className="ml-1 text-[11px] font-semibold text-emerald-600">
+                        (-{pctNum}%)
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
+
+              {canDiscount && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-white px-3 py-2">
+                  <span className="font-medium text-ink">Discount on this medicine:</span>
+                  <div className="flex items-center gap-1.5">
+                    {[0, 5, 10].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setPickerDiscountPct(String(pct))}
+                        className={`rounded border px-2 py-0.5 font-mono text-xs font-medium ${
+                          pctNum === pct
+                            ? "border-accent bg-accent text-white"
+                            : "border-border bg-surface-muted text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={pickerDiscountPct}
+                      onChange={(e) => setPickerDiscountPct(e.target.value)}
+                      className="h-6 w-14 rounded border border-border px-1.5 text-right font-mono text-xs"
+                    />
+                    <span className="text-ink-muted">%</span>
+                  </div>
+                </div>
+              )}
 
               {exceedsStock && (
                 <div className="rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">

@@ -1126,10 +1126,6 @@ fn render_thermal_text(
         ));
     }
     lines.push(sep.clone());
-    lines.push(format!("Subtotal: {}", fmt_minor(sale.subtotal_minor, sym)));
-    if sale.discount_minor > 0 {
-        lines.push(format!("Discount:-{}", fmt_minor(sale.discount_minor, sym)));
-    }
     if sale.tax_minor > 0 {
         lines.push(format!("Tax:      {}", fmt_minor(sale.tax_minor, sym)));
     }
