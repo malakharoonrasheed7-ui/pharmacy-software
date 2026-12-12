@@ -49,6 +49,7 @@ export function QuickScanStockInDialog({
   const [expiryDate, setExpiryDate] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("0.00");
   const [sellingPrice, setSellingPrice] = useState("0.00");
+  const [supplierDiscountPct, setSupplierDiscountPct] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -577,17 +578,76 @@ export function QuickScanStockInDialog({
               type="number"
               step="0.01"
               value={purchasePrice}
-              onChange={(e) => setPurchasePrice(e.target.value)}
+              onChange={(e) => {
+                setPurchasePrice(e.target.value);
+                setSupplierDiscountPct("");
+              }}
               required
             />
             <Input
-              label="Box / Pack Selling Price *"
+              label="Box / Pack Selling Price (MRP) *"
               type="number"
               step="0.01"
               value={sellingPrice}
-              onChange={(e) => setSellingPrice(e.target.value)}
+              onChange={(e) => {
+                const nextSell = e.target.value;
+                setSellingPrice(nextSell);
+                const pct = Number.parseFloat(supplierDiscountPct);
+                const sellNum = Number.parseFloat(nextSell);
+                if (Number.isFinite(pct) && pct > 0 && pct <= 100 && Number.isFinite(sellNum) && sellNum >= 0) {
+                  setPurchasePrice((sellNum * (1 - pct / 100)).toFixed(2));
+                }
+              }}
               required
             />
+            <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs sm:col-span-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-ink">Supplier Discount %:</span>
+                {[10, 12, 14.5, 15, 20].map((pct) => {
+                  const active = Number.parseFloat(supplierDiscountPct) === pct;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => {
+                        setSupplierDiscountPct(String(pct));
+                        const sellNum = Number.parseFloat(sellingPrice) || 0;
+                        setPurchasePrice((sellNum * (1 - pct / 100)).toFixed(2));
+                      }}
+                      className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                        active
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-white text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  );
+                })}
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  placeholder="Custom %"
+                  value={supplierDiscountPct}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setSupplierDiscountPct(v);
+                    const pct = Number.parseFloat(v);
+                    const sellNum = Number.parseFloat(sellingPrice) || 0;
+                    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+                      setPurchasePrice((sellNum * (1 - pct / 100)).toFixed(2));
+                    }
+                  }}
+                  className="h-6 w-20 rounded border border-border bg-white px-1.5 text-right font-mono text-xs text-ink"
+                />
+                <span className="text-ink-muted">%</span>
+              </div>
+              <span className="text-[11px] text-ink-muted">
+                Auto-calculates Purchase Price (bill always prints MRP)
+              </span>
+            </div>
             <div className="col-span-2 grid grid-cols-3 gap-2 sm:col-span-3">
               <Input
                 label="Strips in 1 Box"

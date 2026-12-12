@@ -88,6 +88,7 @@ export function InventoryPage({
   const [bExpDate, setBExpDate] = useState("");
   const [bCost, setBCost] = useState("0.00");
   const [bSell, setBSell] = useState("0.00");
+  const [bSupplierDiscPct, setBSupplierDiscPct] = useState("");
   const [bQty, setBQty] = useState("1");
   const [bNotes, setBNotes] = useState("");
   const [bErr, setBErr] = useState<string | null>(null);
@@ -202,6 +203,7 @@ export function InventoryPage({
     const firstPack = Math.max(1, firstMed?.packSize ?? 1);
     setBCost(firstMed ? minorToInputString(firstMed.defaultPurchasePriceMinor * firstPack) : "0.00");
     setBSell(firstMed ? minorToInputString(firstMed.defaultSellingPriceMinor * firstPack) : "0.00");
+    setBSupplierDiscPct("");
     setBQty("1");
     setBNotes("");
     setBErr(null);
@@ -1122,15 +1124,75 @@ export function InventoryPage({
             <Input
               label={`Box / Pack Purchase Cost (${currencySymbol}) *`}
               value={bCost}
-              onChange={(e) => setBCost(e.target.value)}
+              onChange={(e) => {
+                setBCost(e.target.value);
+                setBSupplierDiscPct("");
+              }}
               required
             />
             <Input
-              label={`Box / Pack Selling Price (${currencySymbol}) *`}
+              label={`Box / Pack Selling Price (MRP) (${currencySymbol}) *`}
               value={bSell}
-              onChange={(e) => setBSell(e.target.value)}
+              onChange={(e) => {
+                const nextSell = e.target.value;
+                setBSell(nextSell);
+                const pct = Number.parseFloat(bSupplierDiscPct);
+                const sellNum = Number.parseFloat(nextSell);
+                if (Number.isFinite(pct) && pct > 0 && pct <= 100 && Number.isFinite(sellNum) && sellNum >= 0) {
+                  setBCost((sellNum * (1 - pct / 100)).toFixed(2));
+                }
+              }}
               required
             />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-ink">Supplier Discount %:</span>
+              {[10, 12, 14.5, 15, 20].map((pct) => {
+                const active = Number.parseFloat(bSupplierDiscPct) === pct;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => {
+                      setBSupplierDiscPct(String(pct));
+                      const sellNum = Number.parseFloat(bSell) || 0;
+                      setBCost((sellNum * (1 - pct / 100)).toFixed(2));
+                    }}
+                    className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                      active
+                        ? "border-accent bg-accent text-white"
+                        : "border-border bg-white text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                placeholder="Custom %"
+                value={bSupplierDiscPct}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBSupplierDiscPct(v);
+                  const pct = Number.parseFloat(v);
+                  const sellNum = Number.parseFloat(bSell) || 0;
+                  if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+                    setBCost((sellNum * (1 - pct / 100)).toFixed(2));
+                  }
+                }}
+                className="h-6 w-20 rounded border border-border bg-white px-1.5 text-right font-mono text-xs text-ink"
+              />
+              <span className="text-ink-muted">%</span>
+            </div>
+            <span className="text-[11px] text-ink-muted">
+              Internal Purchase Cost only (bill prints MRP)
+            </span>
           </div>
 
           {(() => {
