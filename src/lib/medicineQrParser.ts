@@ -559,26 +559,29 @@ export function searchOfflineMedicineTemplates(
         m.sku.toLowerCase().includes(q)
     )
     .slice(0, 6)
-    .map((m) => ({
-      source: "LOCAL_CATALOG",
-      existingMedicineId: m.id,
-      name: m.name,
-      brandName: m.brandName ?? undefined,
-      genericName: m.genericName ?? undefined,
-      categoryName: m.categoryName ?? "General",
-      dosageForm: m.dosageForm ?? "Tablet",
-      strength: m.strength ?? "",
-      packSize: m.packSize || 1,
-      stripsPerBox: m.stripsPerBox || 1,
-      tabletsPerStrip: m.tabletsPerStrip || m.packSize || 1,
-      barcode: m.barcode ?? undefined,
-      defaultPurchasePrice: (m.defaultPurchasePriceMinor / 100).toFixed(2),
-      defaultSellingPrice: (m.defaultSellingPriceMinor / 100).toFixed(2),
-      prescriptionType:
-        m.prescriptionType === "RX" || m.prescriptionType === "CONTROLLED"
-          ? m.prescriptionType
-          : "OTC",
-    }));
+    .map((m) => {
+      const pack = Math.max(1, m.packSize || 1);
+      return {
+        source: "LOCAL_CATALOG" as const,
+        existingMedicineId: m.id,
+        name: m.name,
+        brandName: m.brandName ?? undefined,
+        genericName: m.genericName ?? undefined,
+        categoryName: m.categoryName ?? "General",
+        dosageForm: m.dosageForm ?? "Tablet",
+        strength: m.strength ?? "",
+        packSize: pack,
+        stripsPerBox: m.stripsPerBox || 1,
+        tabletsPerStrip: m.tabletsPerStrip || pack,
+        barcode: m.barcode ?? undefined,
+        defaultPurchasePrice: ((m.defaultPurchasePriceMinor * pack) / 100).toFixed(2),
+        defaultSellingPrice: ((m.defaultSellingPriceMinor * pack) / 100).toFixed(2),
+        prescriptionType:
+          m.prescriptionType === "RX" || m.prescriptionType === "CONTROLLED"
+            ? m.prescriptionType
+            : "OTC",
+      };
+    });
 
   const localNames = new Set(localMatches.map((m) => m.name.toLowerCase()));
   const refMatches: MedicineTemplateMatch[] = OFFLINE_MEDICINE_REFERENCE.filter(

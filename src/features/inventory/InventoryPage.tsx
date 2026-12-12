@@ -199,8 +199,9 @@ export function InventoryPage({
     setBNumber("");
     setBMfgDate("");
     setBExpDate("");
-    setBCost(firstMed ? minorToInputString(firstMed.defaultPurchasePriceMinor) : "0.00");
-    setBSell(firstMed ? minorToInputString(firstMed.defaultSellingPriceMinor) : "0.00");
+    const firstPack = Math.max(1, firstMed?.packSize ?? 1);
+    setBCost(firstMed ? minorToInputString(firstMed.defaultPurchasePriceMinor * firstPack) : "0.00");
+    setBSell(firstMed ? minorToInputString(firstMed.defaultSellingPriceMinor * firstPack) : "0.00");
     setBQty("1");
     setBNotes("");
     setBErr(null);
@@ -1079,8 +1080,9 @@ export function InventoryPage({
               setBMedId(id);
               const m = medicines.find((item) => item.id === id);
               if (m) {
-                setBCost(minorToInputString(m.defaultPurchasePriceMinor));
-                setBSell(minorToInputString(m.defaultSellingPriceMinor));
+                const pack = Math.max(1, m.packSize ?? 1);
+                setBCost(minorToInputString(m.defaultPurchasePriceMinor * pack));
+                setBSell(minorToInputString(m.defaultSellingPriceMinor * pack));
               }
             }}
             options={medicines.map((m) => ({
