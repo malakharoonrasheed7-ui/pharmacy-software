@@ -1,7 +1,7 @@
 {
   "name": "pharmadesk",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PharmaDesk — Offline Pharmacy Management System for Windows",
   "type": "module",
   "scripts": {

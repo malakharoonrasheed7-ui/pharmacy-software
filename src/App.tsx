@@ -43,6 +43,26 @@ function PharmaDeskRoot() {
         if (!cancelled) {
           setBootstrap(state);
         }
+        // Silent background auto-update check (only runs when online in Tauri desktop)
+        try {
+          const { check } = await import("@tauri-apps/plugin-updater");
+          const update = await check();
+          if (update && !cancelled) {
+            notify({
+              tone: "info",
+              title: `Updating PharmaDesk to v${update.version}`,
+              message: "Downloading update in background...",
+            });
+            await update.downloadAndInstall();
+            notify({
+              tone: "success",
+              title: `PharmaDesk v${update.version} Ready`,
+              message: "Update installed automatically. Restart PharmaDesk to apply.",
+            });
+          }
+        } catch {
+          // Offline or dev mode — ignore silently
+        }
       } catch (err) {
         if (!cancelled) {
           setLoadError(

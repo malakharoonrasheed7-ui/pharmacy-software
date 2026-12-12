@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PharmaDesk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.pharmadesk.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -28,6 +28,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi", "rpm", "appimage"],
     "category": "Business",
     "copyright": "Copyright (c) 2026 PharmaDesk. All rights reserved.",
@@ -59,7 +60,7 @@
       "endpoints": [
         "https://github.com/malakharoonrasheed7-ui/pharmacy-software/releases/latest/download/latest.json"
       ],
-      "pubkey": ""
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY0RkU0MUM4MDlGMzlDNkIKUldScm5QTUp5RUgrOUVzY1JKNTBOVjk4R2NrRENGSzUrYkJSZlpXbWhVVm1yd01OMGxza2RtbW4K"
     }
   }
 }
