@@ -564,15 +564,39 @@ pub fn lookup_pos_barcode(
     barcode: &str,
     branch_id: Option<&str>,
 ) -> CoreResult<PosSearchMedicineDto> {
-    let clean = barcode.trim();
-    if clean.is_empty() {
+    let raw = barcode.trim();
+    if raw.is_empty() {
         return Err(CoreError::Validation("Barcode cannot be empty".to_string()));
     }
-    let matches = search_pos_medicines(ctx, clean, branch_id)?;
+    // Extract 14-digit GTIN if user scanned a full GS1 DataMatrix (e.g. 010896400139934621... or (01)08964001399346...)
+    let stripped = raw.trim_start_matches("]d2").trim_start_matches("]C1");
+    let clean = if stripped.starts_with("(01)") && stripped.len() >= 18 {
+        &stripped[4..18]
+    } else if stripped.starts_with("01")
+        && stripped.len() >= 16
+        && stripped[2..16].chars().all(|c| c.is_ascii_digit())
+    {
+        &stripped[2..16]
+    } else {
+        raw
+    };
+
+    let clean_trimmed_zero = clean.trim_start_matches('0');
+    let query = if clean_trimmed_zero.is_empty() {
+        clean
+    } else {
+        clean_trimmed_zero
+    };
+    let matches = search_pos_medicines(ctx, query, branch_id)?;
     let exact = matches.into_iter().find(|m| {
         m.barcode
             .as_deref()
-            .map(|b| b.eq_ignore_ascii_case(clean))
+            .map(|b| {
+                b.eq_ignore_ascii_case(clean)
+                    || (!clean_trimmed_zero.is_empty()
+                        && b.trim_start_matches('0')
+                            .eq_ignore_ascii_case(clean_trimmed_zero))
+            })
             .unwrap_or(false)
             || m.sku.eq_ignore_ascii_case(clean)
     });
