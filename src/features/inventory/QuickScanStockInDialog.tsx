@@ -223,9 +223,9 @@ export function QuickScanStockInDialog({
       }
     }
     if (!parsed.sellingPrice) {
-      const rsMatch = parsed.raw.match(/Rs\.?\s*(\d+(?:\.\d{1,2})?)/i);
-      if (rsMatch?.[1]) {
-        setSellingPrice(rsMatch[1]);
+      const mrpMatch = parsed.raw.match(/(?:MRP|Rs|PKR|Price)\s*[:.=]?\s*(\d+(?:\.\d{1,2})?)/i);
+      if (mrpMatch?.[1]) {
+        setSellingPrice(mrpMatch[1]);
       }
     }
     if (parsed.name) setName(parsed.name);
