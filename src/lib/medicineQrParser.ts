@@ -363,7 +363,12 @@ function gs1DateToIso(yymmdd: string): string | undefined {
   const monthNum = Number.parseInt(mm, 10);
   if (monthNum < 1 || monthNum > 12) return undefined;
   // GS1 allows day "00" meaning end of month
-  const day = dd === "00" ? "28" : dd;
+  const day =
+    dd === "00"
+      ? String(new Date(Date.UTC(year, monthNum, 0)).getUTCDate()).padStart(2, "0")
+      : dd;
+  const dayNum = Number.parseInt(day, 10);
+  if (dayNum < 1 || dayNum > 31) return undefined;
   return `${year}-${mm}-${day}`;
 }
 
@@ -413,10 +418,46 @@ function parseGs1Payload(raw: string): ParsedMedicineScan | null {
         idx += 8;
       } else if (ai === "10" || ai === "21") {
         const nextGs = stripped.indexOf("\x1d", idx + 2);
-        const end = nextGs === -1 ? stripped.length : nextGs;
-        const val = stripped.slice(idx + 2, end).trim();
-        if (ai === "10") out.batchNumber = val;
-        idx = end + 1;
+        if (nextGs !== -1) {
+          const val = stripped.slice(idx + 2, nextGs).trim();
+          if (ai === "10") out.batchNumber = val;
+          idx = nextGs + 1;
+        } else {
+          // Keyboard-wedge scanners often strip FNC1/GS (\x1d).
+          // Detect embedded AI 17 (Expiry YYMMDD) or AI 11 (Mfg YYMMDD) after up to 20 chars.
+          const rest = stripped.slice(idx + 2);
+          let splitAt = -1;
+          const maxVarLen = Math.min(20, rest.length);
+          for (let pos = 1; pos <= maxVarLen; pos++) {
+            const cand = rest.slice(pos);
+            if (/^(17|11)\d{6}/.test(cand)) {
+              const yymmdd = cand.slice(2, 8);
+              const yy = Number.parseInt(yymmdd.slice(0, 2), 10);
+              const mm = Number.parseInt(yymmdd.slice(2, 4), 10);
+              const dd = Number.parseInt(yymmdd.slice(4, 6), 10);
+              const afterDate = cand.slice(8);
+              const validAfter =
+                afterDate.length === 0 ||
+                afterDate.startsWith("10") ||
+                afterDate.startsWith("21") ||
+                afterDate.startsWith("17") ||
+                afterDate.startsWith("11");
+              if (yy >= 20 && yy <= 50 && mm >= 1 && mm <= 12 && dd <= 31 && validAfter) {
+                splitAt = pos;
+                break;
+              }
+            }
+          }
+          if (splitAt !== -1) {
+            const val = rest.slice(0, splitAt).trim();
+            if (ai === "10") out.batchNumber = val;
+            idx = idx + 2 + splitAt;
+          } else {
+            const val = rest.trim();
+            if (ai === "10") out.batchNumber = val;
+            idx = stripped.length;
+          }
+        }
       } else {
         break;
       }

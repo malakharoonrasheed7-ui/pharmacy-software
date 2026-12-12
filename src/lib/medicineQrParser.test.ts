@@ -88,4 +88,14 @@ describe("medicineQrParser", () => {
       true
     );
   });
+
+  it("parses GS1 DataMatrix without FNC1/GS separators (01 + 21 + 17 + 10)", () => {
+    const parsed = parseMedicineScanPayload(
+      "010896400139934621035001326233155732581729070010R270071"
+    );
+    expect(parsed.format).toBe("GS1");
+    expect(parsed.barcode).toBe("08964001399346");
+    expect(parsed.expiryDate).toBe("2029-07-31");
+    expect(parsed.batchNumber).toBe("R270071");
+  });
 });
