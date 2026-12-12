@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
 import { formatMoneyMinor } from "@/lib/format";
-import { IpcError, posApi } from "@/lib/ipc";
+import { IpcError, medicineApi, posApi } from "@/lib/ipc";
 import type { ReceiptPayload, Sale, SalesReturn } from "@/types/pos";
 import { ReceiptPreviewDialog } from "./ReceiptPreviewDialog";
 
@@ -51,6 +51,10 @@ export function SalesHistoryTab({
   const [retReason, setRetReason] = useState("");
   const [retErr, setRetErr] = useState<string | null>(null);
   const [retBusy, setRetBusy] = useState(false);
+  const [retMedPack, setRetMedPack] = useState<{
+    packSize: number;
+    tabletsPerStrip: number;
+  } | null>(null);
 
   const fetchHistory = useCallback(
     () =>
@@ -278,6 +282,28 @@ export function SalesHistoryTab({
 
   const selectedReturnItem = returnSale?.items.find((i) => i.id === retItemId);
 
+  useEffect(() => {
+    if (!selectedReturnItem) {
+      setRetMedPack(null);
+      return;
+    }
+    let cancelled = false;
+    void medicineApi
+      .get(selectedReturnItem.medicineId)
+      .then((m) => {
+        if (cancelled) return;
+        const pack = Math.max(1, m.packSize || 1);
+        const strip = Math.max(1, m.tabletsPerStrip || pack);
+        setRetMedPack({ packSize: pack, tabletsPerStrip: strip });
+      })
+      .catch(() => {
+        if (!cancelled) setRetMedPack(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReturnItem?.medicineId]);
+
   return (
     <div className="space-y-3">
       <Card className="p-2.5">
@@ -461,13 +487,81 @@ export function SalesHistoryTab({
                   label: `${i.medicineName} (Lot ${i.batchNumber} • Returnable ${i.returnableQty})`,
                 }))}
             />
-            {selectedReturnItem && (
-              <div className="rounded border border-border bg-surface-muted px-2.5 py-1.5 text-2xs text-ink-secondary">
-                Sold: {selectedReturnItem.quantity} • Returned:{" "}
-                {selectedReturnItem.returnedQty} • Max Returnable:{" "}
-                <strong>{selectedReturnItem.returnableQty}</strong>
-              </div>
-            )}
+            {selectedReturnItem && (() => {
+              const qtyNum = Math.max(0, Number.parseInt(retQty, 10) || 0);
+              const unitRefund =
+                selectedReturnItem.quantity > 0
+                  ? selectedReturnItem.lineTotalMinor / selectedReturnItem.quantity
+                  : selectedReturnItem.unitPriceMinor;
+              const estRefundMinor = Math.round(unitRefund * qtyNum);
+              const packSize = retMedPack?.packSize ?? 1;
+              const stripSize = retMedPack?.tabletsPerStrip ?? 1;
+              return (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-2xs text-ink-secondary">
+                    <div>
+                      Sold: {selectedReturnItem.quantity} • Returned:{" "}
+                      {selectedReturnItem.returnedQty} • Max Returnable:{" "}
+                      <strong>{selectedReturnItem.returnableQty}</strong>
+                    </div>
+                    <div className="font-mono text-xs font-bold text-emerald-700">
+                      Refund: {formatMoneyMinor(estRefundMinor, currencySymbol)}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-[11px] font-medium text-ink-muted">Quick Select:</span>
+                    <button
+                      type="button"
+                      onClick={() => setRetQty(String(selectedReturnItem.returnableQty))}
+                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                        qtyNum === selectedReturnItem.returnableQty
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-white text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      All ({selectedReturnItem.returnableQty})
+                    </button>
+                    {packSize > 1 && packSize <= selectedReturnItem.returnableQty && (
+                      <button
+                        type="button"
+                        onClick={() => setRetQty(String(packSize))}
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                          qtyNum === packSize
+                            ? "border-accent bg-accent text-white"
+                            : "border-border bg-white text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        Full Box ({packSize})
+                      </button>
+                    )}
+                    {stripSize > 1 && stripSize <= selectedReturnItem.returnableQty && (
+                      <button
+                        type="button"
+                        onClick={() => setRetQty(String(stripSize))}
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                          qtyNum === stripSize
+                            ? "border-accent bg-accent text-white"
+                            : "border-border bg-white text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        1 Strip ({stripSize})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setRetQty("1")}
+                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                        qtyNum === 1
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-white text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      1 Tablet / Unit
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-3 gap-2">
               <Input
                 label="Return Qty *"
