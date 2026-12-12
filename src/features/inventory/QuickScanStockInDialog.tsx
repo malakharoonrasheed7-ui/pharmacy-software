@@ -325,25 +325,55 @@ export function QuickScanStockInDialog({
       });
       medicineId = savedMed.id;
 
-      await inventoryApi.createBatch({
-        medicineId,
-        batchNumber: batchNumber.trim(),
-        manufacturingDate: mfgDate || undefined,
-        expiryDate,
-        purchaseCostMinor: costMinor,
-        sellingPriceMinor: sellMinor,
-        initialQuantity: effectiveQty,
-        notes:
-          parsedPackSize > 1
-            ? `Added via Quick Stock-In (${qty} Box × ${parsedPackSize} = ${effectiveQty} units)`
-            : "Added via Quick QR / Auto-Fill Stock-In",
-      });
+      const existingBatches = await inventoryApi.listBatches({ medicineId });
+      const matchingBatch = existingBatches.find(
+        (b) =>
+          b.batchNumber.trim().toLowerCase() === batchNumber.trim().toLowerCase() &&
+          b.expiryDate === expiryDate
+      );
 
-      notify({
-        tone: "success",
-        title: "Stock Saved",
-        message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${effectiveQty}) added to inventory.`,
-      });
+      if (matchingBatch) {
+        await inventoryApi.createAdjustment({
+          medicineId,
+          batchId: matchingBatch.id,
+          quantityDelta: effectiveQty,
+          reasonCode: "OPENING_BALANCE",
+          notes:
+            parsedPackSize > 1
+              ? `Restocked via Quick Stock-In (+${qty} Box × ${parsedPackSize} = +${effectiveQty} units)`
+              : `Restocked via Quick QR / Auto-Fill Stock-In (+${effectiveQty} units)`,
+        });
+        await inventoryApi.updateBatch({
+          batchId: matchingBatch.id,
+          manufacturingDate: mfgDate || undefined,
+          sellingPriceMinor: sellMinor,
+        });
+        notify({
+          tone: "success",
+          title: "Existing Batch Restocked",
+          message: `Added +${effectiveQty} units to ${name.trim()} (Batch ${batchNumber.trim()}).`,
+        });
+      } else {
+        await inventoryApi.createBatch({
+          medicineId,
+          batchNumber: batchNumber.trim(),
+          manufacturingDate: mfgDate || undefined,
+          expiryDate,
+          purchaseCostMinor: costMinor,
+          sellingPriceMinor: sellMinor,
+          initialQuantity: effectiveQty,
+          notes:
+            parsedPackSize > 1
+              ? `Added via Quick Stock-In (${qty} Box × ${parsedPackSize} = ${effectiveQty} units)`
+              : "Added via Quick QR / Auto-Fill Stock-In",
+        });
+
+        notify({
+          tone: "success",
+          title: "Stock Saved",
+          message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${effectiveQty}) added to inventory.`,
+        });
+      }
       setScanText("");
       setBatchNumber("");
       setExpiryDate("");
