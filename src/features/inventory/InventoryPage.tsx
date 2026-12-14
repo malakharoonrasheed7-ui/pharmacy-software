@@ -90,6 +90,8 @@ export function InventoryPage({
   const [bSell, setBSell] = useState("0.00");
   const [bSupplierDiscPct, setBSupplierDiscPct] = useState("");
   const [bQty, setBQty] = useState("1");
+  const [bLooseStrips, setBLooseStrips] = useState("0");
+  const [bLooseUnits, setBLooseUnits] = useState("0");
   const [bNotes, setBNotes] = useState("");
   const [bErr, setBErr] = useState<string | null>(null);
 
@@ -205,6 +207,8 @@ export function InventoryPage({
     setBSell(firstMed ? minorToInputString(firstMed.defaultSellingPriceMinor * firstPack) : "0.00");
     setBSupplierDiscPct("");
     setBQty("1");
+    setBLooseStrips("0");
+    setBLooseUnits("0");
     setBNotes("");
     setBErr(null);
     setAddBatchOpen(true);
@@ -215,18 +219,21 @@ export function InventoryPage({
     setBErr(null);
     const rawCostMinor = parseMoneyToMinor(bCost);
     const rawSellMinor = parseMoneyToMinor(bSell);
-    const qty = Number.parseInt(bQty, 10);
+    const qtyBoxes = Math.max(0, Number.parseInt(bQty, 10) || 0);
+    const qtyLooseStrips = Math.max(0, Number.parseInt(bLooseStrips, 10) || 0);
+    const qtyLooseUnits = Math.max(0, Number.parseInt(bLooseUnits, 10) || 0);
     if (rawCostMinor === null || rawSellMinor === null) {
       setBErr("Enter valid decimal prices.");
       return;
     }
-    if (!Number.isFinite(qty) || qty <= 0) {
-      setBErr("Initial quantity must be greater than zero.");
-      return;
-    }
     const selectedMed = medicines.find((m) => m.id === bMedId);
     const medPack = Math.max(1, selectedMed?.packSize ?? 1);
-    const effectiveQty = qty * medPack;
+    const medStrip = Math.max(1, selectedMed?.tabletsPerStrip ?? medPack);
+    const effectiveQty = qtyBoxes * medPack + qtyLooseStrips * medStrip + qtyLooseUnits;
+    if (effectiveQty <= 0) {
+      setBErr("Enter at least 1 Full Box, Loose Strip, or Loose Tablet/Unit.");
+      return;
+    }
     const costMinor = Math.round(rawCostMinor / medPack);
     const sellMinor = Math.round(rawSellMinor / medPack);
     try {
@@ -1101,12 +1108,25 @@ export function InventoryPage({
               required
             />
             <Input
-              label="Initial Quantity *"
+              label="Full Boxes"
               type="number"
-              min={1}
+              min={0}
               value={bQty}
               onChange={(e) => setBQty(e.target.value)}
-              required
+            />
+            <Input
+              label="Loose Strips (Khuli Patti)"
+              type="number"
+              min={0}
+              value={bLooseStrips}
+              onChange={(e) => setBLooseStrips(e.target.value)}
+            />
+            <Input
+              label="Loose Tablets / Caps"
+              type="number"
+              min={0}
+              value={bLooseUnits}
+              onChange={(e) => setBLooseUnits(e.target.value)}
             />
             <Input
               label="Manufacturing Date"

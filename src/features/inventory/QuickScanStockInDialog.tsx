@@ -51,6 +51,8 @@ export function QuickScanStockInDialog({
   const [sellingPrice, setSellingPrice] = useState("0.00");
   const [supplierDiscountPct, setSupplierDiscountPct] = useState("");
   const [quantity, setQuantity] = useState("1");
+  const [looseStrips, setLooseStrips] = useState("0");
+  const [looseUnits, setLooseUnits] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refCsvMatches, setRefCsvMatches] = useState<MedicineTemplateMatch[]>([]);
@@ -266,9 +268,17 @@ export function QuickScanStockInDialog({
       setError("Batch number and expiry date are required.");
       return;
     }
-    const qty = Number.parseInt(quantity, 10);
-    if (!Number.isFinite(qty) || qty <= 0) {
-      setError("Quantity must be greater than 0.");
+    const qtyBoxes = Math.max(0, Number.parseInt(quantity, 10) || 0);
+    const qtyLooseStrips = Math.max(0, Number.parseInt(looseStrips, 10) || 0);
+    const qtyLooseUnits = Math.max(0, Number.parseInt(looseUnits, 10) || 0);
+    const parsedStripsCheck = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
+    const parsedTabsCheck = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
+    const totalCheck =
+      qtyBoxes * parsedStripsCheck * parsedTabsCheck +
+      qtyLooseStrips * parsedTabsCheck +
+      qtyLooseUnits;
+    if (totalCheck <= 0) {
+      setError("Enter at least 1 Full Box, Loose Strip, or Loose Tablet/Unit.");
       return;
     }
 
@@ -284,7 +294,9 @@ export function QuickScanStockInDialog({
         setSaving(false);
         return;
       }
-      const effectiveQty = qty * parsedPackSize;
+      const effectiveQty =
+        qtyBoxes * parsedPackSize + qtyLooseStrips * parsedTabsPerStrip + qtyLooseUnits;
+      const qty = qtyBoxes;
       const costMinor = Math.round(rawCostMinor / parsedPackSize);
       const sellMinor = Math.round(rawSellMinor / parsedPackSize);
       let medicineId = existingMedId;
@@ -378,6 +390,9 @@ export function QuickScanStockInDialog({
       setScanText("");
       setBatchNumber("");
       setExpiryDate("");
+      setQuantity("1");
+      setLooseStrips("0");
+      setLooseUnits("0");
       await onSaved();
       onClose();
     } catch (err) {
@@ -565,14 +580,29 @@ export function QuickScanStockInDialog({
               onChange={(e) => setExpiryDate(e.target.value)}
               required
             />
-            <Input
-              label="How many Boxes? (Stock) *"
-              type="number"
-              min={1}
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              required
-            />
+            <div className="col-span-2 grid grid-cols-3 gap-2 sm:col-span-3">
+              <Input
+                label="Full Boxes (Stock)"
+                type="number"
+                min={0}
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
+              <Input
+                label="Loose Strips (Khuli Patti)"
+                type="number"
+                min={0}
+                value={looseStrips}
+                onChange={(e) => setLooseStrips(e.target.value)}
+              />
+              <Input
+                label="Loose Tablets / Caps"
+                type="number"
+                min={0}
+                value={looseUnits}
+                onChange={(e) => setLooseUnits(e.target.value)}
+              />
+            </div>
             <Input
               label="Box / Pack Purchase Price *"
               type="number"
@@ -703,8 +733,16 @@ export function QuickScanStockInDialog({
                 const t = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
                 const mult = s * t;
                 const q = Math.max(0, Number.parseInt(quantity, 10) || 0);
+                const ls = Math.max(0, Number.parseInt(looseStrips, 10) || 0);
+                const lu = Math.max(0, Number.parseInt(looseUnits, 10) || 0);
+                const totalU = q * mult + ls * t + lu;
                 const sell = Number.parseFloat(sellingPrice) || 0;
-                return `${q} ${q === 1 ? "Box" : "Boxes"} × ${mult} = ${q * mult} units (${(sell / mult).toFixed(2)}/unit)`;
+                const parts: string[] = [];
+                if (q > 0) parts.push(`${q} ${q === 1 ? "Box" : "Boxes"}`);
+                if (ls > 0) parts.push(`${ls} ${ls === 1 ? "Strip" : "Strips"}`);
+                if (lu > 0) parts.push(`${lu} Loose`);
+                const label = parts.length > 0 ? parts.join(" + ") : "0";
+                return `${label} = ${totalU} units (${(sell / mult).toFixed(2)}/unit)`;
               })()}
             </span>
           </div>
