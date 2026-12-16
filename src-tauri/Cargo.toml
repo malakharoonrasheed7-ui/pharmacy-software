@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "pharmadesk"
-version = "0.1.1"
+version = "0.1.2"
 description = "PharmaDesk — Offline Pharmacy Management System"
 authors = ["Haroon Rasheed"]
 edition = "2021"

@@ -950,7 +950,12 @@ export function SettingsPage({
                       notify({ tone: "success", title: "Update Installed", message: `v${update.version} ready. Restart app to apply.` });
                     }
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : "Update check failed (requires signed release on GitHub).";
+                    const msg =
+                      typeof err === "string"
+                        ? err
+                        : err instanceof Error
+                          ? err.message
+                          : "Update check failed (check internet or GitHub release).";
                     setUpdateStatus(msg);
                     notify({ tone: "error", title: "Update Check Failed", message: msg });
                   } finally {
