@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { QrCode, Search, Sparkles } from "lucide-react";
+import { Plus, QrCode, Search, Sparkles, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -14,6 +14,33 @@ import {
   type MedicineTemplateMatch,
 } from "@/lib/medicineQrParser";
 import type { Category, Medicine } from "@/types/inventory";
+
+interface QueuedStockItem {
+  key: string;
+  existingMedicineId: string | null;
+  name: string;
+  brandName: string;
+  categoryName: string;
+  dosageForm: string;
+  strength: string;
+  barcode: string;
+  rackLocation: string;
+  prescriptionType: "OTC" | "RX" | "CONTROLLED";
+  batchNumber: string;
+  mfgDate: string;
+  expiryDate: string;
+  stripsPerBox: number;
+  tabletsPerStrip: number;
+  packSize: number;
+  qtyBoxes: number;
+  qtyLooseStrips: number;
+  qtyLooseUnits: number;
+  effectiveQty: number;
+  costMinor: number;
+  sellMinor: number;
+  rawCostDisplay: string;
+  rawSellDisplay: string;
+}
 
 export function QuickScanStockInDialog({
   open,
@@ -55,6 +82,7 @@ export function QuickScanStockInDialog({
   const [looseUnits, setLooseUnits] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [queue, setQueue] = useState<QueuedStockItem[]>([]);
   const [refCsvMatches, setRefCsvMatches] = useState<MedicineTemplateMatch[]>([]);
 
   useEffect(() => {
@@ -257,144 +285,219 @@ export function QuickScanStockInDialog({
     });
   };
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const resetFormForNext = () => {
+    setScanText("");
+    setNameQuery("");
+    setExistingMedId(null);
+    setName("");
+    setBrandName("");
+    setCategoryName("General");
+    setDosageForm("Tablet");
+    setStrength("");
+    setStripsPerBox("1");
+    setTabletsPerStrip("10");
+    setPackSize("10");
+    setBarcode("");
+    setRackLocation("");
+    setPrescriptionType("OTC");
+    setBatchNumber("");
+    setMfgDate("");
+    setExpiryDate("");
+    setPurchasePrice("0.00");
+    setSellingPrice("0.00");
+    setQuantity("1");
+    setLooseStrips("0");
+    setLooseUnits("0");
     setError(null);
+  };
+
+  const buildCurrentItem = (): QueuedStockItem | null => {
     if (name.trim().length < 2) {
       setError("Medicine name is required.");
-      return;
+      return null;
     }
     if (!batchNumber.trim() || !expiryDate) {
       setError("Batch number and expiry date are required.");
-      return;
+      return null;
     }
     const qtyBoxes = Math.max(0, Number.parseInt(quantity, 10) || 0);
     const qtyLooseStrips = Math.max(0, Number.parseInt(looseStrips, 10) || 0);
     const qtyLooseUnits = Math.max(0, Number.parseInt(looseUnits, 10) || 0);
-    const parsedStripsCheck = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
-    const parsedTabsCheck = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
-    const totalCheck =
-      qtyBoxes * parsedStripsCheck * parsedTabsCheck +
-      qtyLooseStrips * parsedTabsCheck +
-      qtyLooseUnits;
-    if (totalCheck <= 0) {
+    const parsedStrips = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
+    const parsedTabsPerStrip = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
+    const parsedPackSize = parsedStrips * parsedTabsPerStrip;
+    const effectiveQty =
+      qtyBoxes * parsedPackSize + qtyLooseStrips * parsedTabsPerStrip + qtyLooseUnits;
+    if (effectiveQty <= 0) {
       setError("Enter at least 1 Full Box, Loose Strip, or Loose Tablet/Unit.");
-      return;
+      return null;
+    }
+    const rawCostMinor = parseMoneyToMinor(purchasePrice);
+    const rawSellMinor = parseMoneyToMinor(sellingPrice);
+    if (rawCostMinor === null || rawSellMinor === null) {
+      setError("Enter valid numeric purchase and selling prices.");
+      return null;
+    }
+    return {
+      key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      existingMedicineId: existingMedId,
+      name: name.trim(),
+      brandName: brandName.trim(),
+      categoryName: categoryName.trim(),
+      dosageForm: dosageForm.trim(),
+      strength: strength.trim(),
+      barcode: barcode.trim(),
+      rackLocation: rackLocation.trim(),
+      prescriptionType,
+      batchNumber: batchNumber.trim(),
+      mfgDate,
+      expiryDate,
+      stripsPerBox: parsedStrips,
+      tabletsPerStrip: parsedTabsPerStrip,
+      packSize: parsedPackSize,
+      qtyBoxes,
+      qtyLooseStrips,
+      qtyLooseUnits,
+      effectiveQty,
+      costMinor: Math.round(rawCostMinor / parsedPackSize),
+      sellMinor: Math.round(rawSellMinor / parsedPackSize),
+      rawCostDisplay: purchasePrice,
+      rawSellDisplay: sellingPrice,
+    };
+  };
+
+  const handleAddToQueue = () => {
+    setError(null);
+    const item = buildCurrentItem();
+    if (!item) return;
+    setQueue((prev) => [...prev, item]);
+    resetFormForNext();
+    notify({
+      tone: "info",
+      title: "Added to Bulk List",
+      message: `${item.name} (${item.effectiveQty} units) queued. Scan next medicine or click Save All.`,
+    });
+  };
+
+  const saveSingleItem = async (item: QueuedStockItem, catCache: Category[]) => {
+    let categoryId: string | undefined;
+    if (item.categoryName) {
+      const found = catCache.find(
+        (c) => c.name.toLowerCase() === item.categoryName.toLowerCase()
+      );
+      if (found) {
+        categoryId = found.id;
+      } else {
+        const createdCat = await taxonomyApi.upsertCategory({
+          name: item.categoryName,
+          isActive: true,
+        });
+        catCache.push(createdCat);
+        categoryId = createdCat.id;
+      }
+    }
+
+    const savedMed = await medicineApi.upsert({
+      id: item.existingMedicineId ?? undefined,
+      name: item.name,
+      brandName: item.brandName || undefined,
+      categoryId,
+      dosageForm: item.dosageForm || undefined,
+      strength: item.strength || undefined,
+      packSize: item.packSize,
+      stripsPerBox: item.stripsPerBox,
+      tabletsPerStrip: item.tabletsPerStrip,
+      barcode: item.barcode || undefined,
+      rackLocation: item.rackLocation || undefined,
+      defaultPurchasePriceMinor: item.costMinor,
+      defaultSellingPriceMinor: item.sellMinor,
+      reorderLevel: 10,
+      prescriptionType: item.prescriptionType,
+      isActive: true,
+    });
+    const medicineId = savedMed.id;
+
+    const existingBatches = await inventoryApi.listBatches({ medicineId });
+    const matchingBatch = existingBatches.find(
+      (b) =>
+        b.batchNumber.trim().toLowerCase() === item.batchNumber.toLowerCase() &&
+        b.expiryDate === item.expiryDate
+    );
+
+    if (matchingBatch) {
+      await inventoryApi.createAdjustment({
+        medicineId,
+        batchId: matchingBatch.id,
+        quantityDelta: item.effectiveQty,
+        reasonCode: "OPENING_BALANCE",
+        notes: `Restocked via Bulk/Quick Stock-In (+${item.effectiveQty} units)`,
+      });
+      await inventoryApi.updateBatch({
+        batchId: matchingBatch.id,
+        manufacturingDate: item.mfgDate || undefined,
+        sellingPriceMinor: item.sellMinor,
+      });
+    } else {
+      await inventoryApi.createBatch({
+        medicineId,
+        batchNumber: item.batchNumber,
+        manufacturingDate: item.mfgDate || undefined,
+        expiryDate: item.expiryDate,
+        purchaseCostMinor: item.costMinor,
+        sellingPriceMinor: item.sellMinor,
+        initialQuantity: item.effectiveQty,
+        notes: `Added via Bulk/Quick Stock-In (${item.effectiveQty} units)`,
+      });
+    }
+  };
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const itemsToSave: QueuedStockItem[] = [...queue];
+    const hasCurrentInput = name.trim().length > 0 || batchNumber.trim().length > 0;
+    if (itemsToSave.length === 0 || hasCurrentInput) {
+      const current = buildCurrentItem();
+      if (!current) return;
+      itemsToSave.push(current);
     }
 
     setSaving(true);
     try {
-      const parsedStrips = Math.max(1, Number.parseInt(stripsPerBox, 10) || 1);
-      const parsedTabsPerStrip = Math.max(1, Number.parseInt(tabletsPerStrip, 10) || 1);
-      const parsedPackSize = parsedStrips * parsedTabsPerStrip;
-      const rawCostMinor = parseMoneyToMinor(purchasePrice);
-      const rawSellMinor = parseMoneyToMinor(sellingPrice);
-      if (rawCostMinor === null || rawSellMinor === null) {
-        setError("Enter valid numeric purchase and selling prices.");
-        setSaving(false);
-        return;
-      }
-      const effectiveQty =
-        qtyBoxes * parsedPackSize + qtyLooseStrips * parsedTabsPerStrip + qtyLooseUnits;
-      const qty = qtyBoxes;
-      const costMinor = Math.round(rawCostMinor / parsedPackSize);
-      const sellMinor = Math.round(rawSellMinor / parsedPackSize);
-      let medicineId = existingMedId;
+      const catCache: Category[] = await taxonomyApi.listCategories();
+      const failed: QueuedStockItem[] = [];
+      let savedCount = 0;
+      let lastErrorMsg = "";
 
-      // Resolve or create category offline
-      let categoryId: string | undefined;
-      const catTrim = categoryName.trim();
-      if (catTrim) {
-        const cats: Category[] = await taxonomyApi.listCategories();
-        const found = cats.find((c) => c.name.toLowerCase() === catTrim.toLowerCase());
-        if (found) {
-          categoryId = found.id;
-        } else {
-          const createdCat = await taxonomyApi.upsertCategory({
-            name: catTrim,
-            isActive: true,
-          });
-          categoryId = createdCat.id;
+      for (const item of itemsToSave) {
+        try {
+          await saveSingleItem(item, catCache);
+          savedCount += 1;
+        } catch (err) {
+          failed.push(item);
+          lastErrorMsg = err instanceof IpcError ? err.message : "Failed to save item.";
         }
       }
 
-      const savedMed = await medicineApi.upsert({
-        id: medicineId ?? undefined,
-        name: name.trim(),
-        brandName: brandName.trim() || undefined,
-        categoryId,
-        dosageForm: dosageForm.trim() || undefined,
-        strength: strength.trim() || undefined,
-        packSize: parsedPackSize,
-        stripsPerBox: parsedStrips,
-        tabletsPerStrip: parsedTabsPerStrip,
-        barcode: barcode.trim() || undefined,
-        rackLocation: rackLocation.trim() || undefined,
-        defaultPurchasePriceMinor: costMinor,
-        defaultSellingPriceMinor: sellMinor,
-        reorderLevel: 10,
-        prescriptionType,
-        isActive: true,
-      });
-      medicineId = savedMed.id;
-
-      const existingBatches = await inventoryApi.listBatches({ medicineId });
-      const matchingBatch = existingBatches.find(
-        (b) =>
-          b.batchNumber.trim().toLowerCase() === batchNumber.trim().toLowerCase() &&
-          b.expiryDate === expiryDate
-      );
-
-      if (matchingBatch) {
-        await inventoryApi.createAdjustment({
-          medicineId,
-          batchId: matchingBatch.id,
-          quantityDelta: effectiveQty,
-          reasonCode: "OPENING_BALANCE",
-          notes:
-            parsedPackSize > 1
-              ? `Restocked via Quick Stock-In (+${qty} Box × ${parsedPackSize} = +${effectiveQty} units)`
-              : `Restocked via Quick QR / Auto-Fill Stock-In (+${effectiveQty} units)`,
-        });
-        await inventoryApi.updateBatch({
-          batchId: matchingBatch.id,
-          manufacturingDate: mfgDate || undefined,
-          sellingPriceMinor: sellMinor,
-        });
-        notify({
-          tone: "success",
-          title: "Existing Batch Restocked",
-          message: `Added +${effectiveQty} units to ${name.trim()} (Batch ${batchNumber.trim()}).`,
-        });
-      } else {
-        await inventoryApi.createBatch({
-          medicineId,
-          batchNumber: batchNumber.trim(),
-          manufacturingDate: mfgDate || undefined,
-          expiryDate,
-          purchaseCostMinor: costMinor,
-          sellingPriceMinor: sellMinor,
-          initialQuantity: effectiveQty,
-          notes:
-            parsedPackSize > 1
-              ? `Added via Quick Stock-In (${qty} Box × ${parsedPackSize} = ${effectiveQty} units)`
-              : "Added via Quick QR / Auto-Fill Stock-In",
-        });
-
-        notify({
-          tone: "success",
-          title: "Stock Saved",
-          message: `${name.trim()} (Batch ${batchNumber.trim()}, Qty ${effectiveQty}) added to inventory.`,
-        });
-      }
-      setScanText("");
-      setBatchNumber("");
-      setExpiryDate("");
-      setQuantity("1");
-      setLooseStrips("0");
-      setLooseUnits("0");
       await onSaved();
-      onClose();
+
+      if (failed.length === 0) {
+        notify({
+          tone: "success",
+          title: savedCount > 1 ? `Bulk Stock Saved (${savedCount} Medicines)` : "Stock Saved",
+          message:
+            savedCount > 1
+              ? `All ${savedCount} medicines added/restocked to inventory.`
+              : `${itemsToSave[0]?.name ?? "Medicine"} added/restocked to inventory.`,
+        });
+        setQueue([]);
+        resetFormForNext();
+        onClose();
+      } else {
+        setQueue(failed);
+        setError(`Saved ${savedCount}, failed ${failed.length}: ${lastErrorMsg}`);
+      }
     } catch (err) {
       setError(err instanceof IpcError ? err.message : "Failed to save scanned stock.");
     } finally {
@@ -493,7 +596,7 @@ export function QuickScanStockInDialog({
         </div>
 
         {/* 3. Auto-Filled Medicine + Batch Form */}
-        <form onSubmit={handleSave} className="space-y-2.5 border-t border-border pt-2">
+        <form onSubmit={handleSave} noValidate className="space-y-2.5 border-t border-border pt-2">
           {error && (
             <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {error}
@@ -747,13 +850,91 @@ export function QuickScanStockInDialog({
             </span>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-border pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
+          {queue.length > 0 && (
+            <div className="rounded border border-border bg-white">
+              <div className="flex items-center justify-between border-b border-border bg-surface-muted px-3 py-1.5 text-xs font-semibold text-ink">
+                <span>Bulk Stock Queue ({queue.length} medicine{queue.length === 1 ? "" : "s"} ready)</span>
+                <button
+                  type="button"
+                  onClick={() => setQueue([])}
+                  className="text-[11px] font-medium text-red-600 hover:underline"
+                >
+                  Clear List
+                </button>
+              </div>
+              <div className="max-h-40 overflow-y-auto">
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead className="bg-surface-muted/60 text-[10px] uppercase text-ink-muted">
+                    <tr>
+                      <th className="px-2.5 py-1">Medicine</th>
+                      <th className="px-2.5 py-1">Batch / Exp</th>
+                      <th className="px-2.5 py-1 text-right">Units</th>
+                      <th className="px-2.5 py-1 text-right">Cost / MRP</th>
+                      <th className="px-2 py-1 text-right"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {queue.map((qItem) => (
+                      <tr key={qItem.key}>
+                        <td className="px-2.5 py-1 font-medium text-ink">
+                          {qItem.name}
+                          {qItem.rackLocation ? (
+                            <span className="ml-1 rounded bg-blue-50 px-1 text-[10px] text-blue-700">
+                              {qItem.rackLocation}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-2.5 py-1 font-mono text-ink-muted">
+                          {qItem.batchNumber} · {qItem.expiryDate}
+                        </td>
+                        <td className="px-2.5 py-1 text-right font-mono font-semibold text-ink">
+                          {qItem.effectiveQty}
+                        </td>
+                        <td className="px-2.5 py-1 text-right font-mono text-ink-secondary">
+                          {qItem.rawCostDisplay} / {qItem.rawSellDisplay}
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQueue((prev) => prev.filter((x) => x.key !== qItem.key))
+                            }
+                            className="text-ink-muted hover:text-red-600"
+                            title="Remove from list"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving}
+              onClick={handleAddToQueue}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add to Bulk List
             </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Saving Stock..." : "Save Scanned Stock"}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving
+                  ? "Saving Stock..."
+                  : queue.length > 0
+                    ? `Save All (${queue.length + (name.trim().length > 0 ? 1 : 0)})`
+                    : "Save Scanned Stock"}
+              </Button>
+            </div>
           </div>
         </form>
       </div>
