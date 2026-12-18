@@ -34,8 +34,8 @@ export function Dialog({
       aria-modal="true"
       aria-label={title}
     >
-      <div className={`w-full ${widthClass} rounded-md border border-border bg-white shadow-lg`}>
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+      <div className={`flex max-h-[90vh] w-full flex-col ${widthClass} rounded-md border border-border bg-white shadow-lg`}>
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
           <div>
             <h3 className="text-sm font-semibold text-ink">{title}</h3>
             {subtitle && <p className="text-2xs text-ink-muted">{subtitle}</p>}
@@ -49,7 +49,7 @@ export function Dialog({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-4">{children}</div>
+        <div className="overflow-y-auto p-4">{children}</div>
       </div>
     </div>
   );

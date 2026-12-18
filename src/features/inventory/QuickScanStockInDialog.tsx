@@ -511,7 +511,7 @@ export function QuickScanStockInDialog({
       onClose={onClose}
       title="Scan QR / 1-Click Auto-Fill Stock-In"
       subtitle="Scan medicine pack QR/GS1/barcode or search medicine name for 1-click auto-fill."
-      widthClass="max-w-2xl"
+      widthClass="max-w-3xl"
     >
       <div className="space-y-3">
         {/* 1. QR / GS1 / Barcode Scan Input */}
